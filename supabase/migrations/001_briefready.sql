@@ -1,3 +1,4 @@
+create extension if not exists pgcrypto with schema extensions;
 -- Dedicated BriefReady project recommended. Prefixed tables, no changes to existing business tables.
 create table public.br_projects (
  id uuid primary key default gen_random_uuid(), owner_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
@@ -24,10 +25,10 @@ revoke all on public.br_projects,public.br_reply_links,public.br_analysis_slots 
 revoke update,delete on public.br_reply_links from authenticated;
 create or replace function public.br_protect_original() returns trigger language plpgsql set search_path='' as $$ begin if new.original<>old.original or new.owner_id<>old.owner_id or new.id<>old.id then raise exception 'Original request is immutable'; end if; if new.version<>old.version+1 then raise exception 'Version conflict'; end if; new.updated_at=now(); return new; end $$;
 create trigger br_protect_original before update on public.br_projects for each row execute function public.br_protect_original();
-create or replace function public.br_get_reply(p_hash text) returns jsonb language sql security definer set search_path='' stable as $$ select jsonb_build_object('questions',l.questions,'expiresAt',l.expires_at) from public.br_reply_links l where l.token_hash=p_hash and used_at is null and expires_at>now() $$;
-create or replace function public.br_submit_reply(p_hash text,p_answers jsonb) returns boolean language plpgsql security definer set search_path='' as $$
+create or replace function public.br_get_reply(p_token text) returns jsonb language sql security definer set search_path='' stable as $$ select jsonb_build_object('questions',l.questions,'expiresAt',l.expires_at) from public.br_reply_links l where l.token_hash=encode(extensions.digest(p_token,'sha256'),'hex') and used_at is null and expires_at>now() $$;
+create or replace function public.br_submit_reply(p_token text,p_answers jsonb) returns boolean language plpgsql security definer set search_path='' as $$
 declare l public.br_reply_links%rowtype; q jsonb; k text; begin
- select * into l from public.br_reply_links where token_hash=p_hash and used_at is null and expires_at>now() for update;
+ select * into l from public.br_reply_links where token_hash=encode(extensions.digest(p_token,'sha256'),'hex') and used_at is null and expires_at>now() for update;
  if not found or jsonb_typeof(p_answers)<>'object' then return false; end if;
  if jsonb_array_length(l.questions)>20 then return false; end if;
  for k in select jsonb_object_keys(p_answers) loop if not exists(select 1 from jsonb_array_elements(l.questions) x where x->>'id'=k) then return false; end if; end loop;
