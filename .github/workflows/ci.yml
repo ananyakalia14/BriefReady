@@ -3,6 +3,20 @@ on: [push, pull_request]
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: test-only
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -10,4 +24,9 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm test
+      - name: Validate migration in isolated PostgreSQL
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/database-setup.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/001_briefready.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/database-check.sql
       - run: npm run build
