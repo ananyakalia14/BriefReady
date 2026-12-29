@@ -1,11 +1,15 @@
 # BriefReady
 
-Clarify · Align · Deliver. Evidence-first requirement intelligence.
+Evidence-first requirement intelligence: Clarify · Align · Deliver.
 
 ## Run
 
 `npm install`, copy `.env.example` to `.env.local`, and `npm run dev`. Run `npm test` and `npm run build`.
 
-The unconfigured app runs a local, rules-based demonstration, not AI. For connected use, choose a separate Supabase project, apply `supabase/migrations/001_briefready.sql`, configure server environment variables, and set APP_ORIGIN to the trusted deployed URL. Configure a free-tier Cloudflare model supporting JSON output. Real email delivery needs a verified Resend domain. Keep keys server-side. Client request analysis sends text to the configured AI provider. Use synthetic data for demonstrations.
+Use the Supabase migration only in an authorized project. `br_projects` and `br_reply_links` use owner-scoped RLS; privileged functions and quotas are in a non-exposed schema. Existing app tables are untouched. Shared Supabase authentication means existing accounts can authenticate but cannot read another user's BriefReady projects.
 
-Database RLS restricts projects to their owner; original requests are immutable, writes use optimistic version checks, reply tokens are hashed at rest and expire after 14 days. Replies are submitted atomically once and require human review. The app uses project JSON records and reply rows rather than the six-table design in this first iteration. The local demo stores data on the current browser only. No commercial uptime or security-audit guarantees.
+## Free-only AI
+
+Cloudflare Workers AI is no longer required. Configure `GROQ_API_KEY` only from an account verified to be on the Free plan with no billing enabled, then set `GROQ_FREE_TIER_CONFIRMED=true`. The server uses `openai/gpt-oss-20b` with structured output. There is no automatic paid fallback. If quota is exhausted, the app retains the draft and offers a clearly labelled local rules preview. Never commit credentials. Verify applicable provider privacy terms before sending confidential client data.
+
+Real automated email requires a verified Resend sender domain; manual sharing is available without any paid email service. Configure `APP_ORIGIN` to the trusted deployment URL. Deployment should remain private until authentication and the database are tested.
