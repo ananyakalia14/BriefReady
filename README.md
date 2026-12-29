@@ -1,19 +1,11 @@
 # BriefReady
 
-Clarify · Align · Deliver. A pre-kickoff requirement intelligence workspace.
+Clarify · Align · Deliver. Evidence-first requirement intelligence.
 
-## Local development
+## Run
 
-```sh
-npm install
-cp .env.example .env.local
-npm run dev
-```
+`npm install`, copy `.env.example` to `.env.local`, and `npm run dev`. Run `npm test` and `npm run build`.
 
-Without Supabase configuration the workspace runs in a clearly labeled local demo mode. Configure a dedicated Supabase project and run `supabase/migrations/001_briefready.sql` before enabling shared replies or authentication. Configure a Cloudflare Workers AI token and model for AI-driven analysis; otherwise the local rules-based preview is used. Real client email delivery requires a verified Resend sender domain. Never commit credentials.
+The unconfigured app runs a local, rules-based demonstration, not AI. For connected use, choose a separate Supabase project, apply `supabase/migrations/001_briefready.sql`, configure server environment variables, and set APP_ORIGIN to the trusted deployed URL. Configure a free-tier Cloudflare model supporting JSON output. Real email delivery needs a verified Resend domain. Keep keys server-side. Client request analysis sends text to the configured AI provider. Use synthetic data for demonstrations.
 
-## Security
-
-Owner-scoped RLS, hashed one-use share tokens, expiry, server-side quote verification, explicit approval, and no automatic sending. Cloud-mode deployment requires a configured database and verified authentication. Only use synthetic briefs with unreviewed AI privacy terms.
-
-Tests: `npm test`. Production check: `npm run build`.
+Database RLS restricts projects to their owner; original requests are immutable, writes use optimistic version checks, reply tokens are hashed at rest and expire after 14 days. Replies are submitted atomically once and require human review. The app uses project JSON records and reply rows rather than the six-table design in this first iteration. The local demo stores data on the current browser only. No commercial uptime or security-audit guarantees.
