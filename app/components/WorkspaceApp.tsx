@@ -62,6 +62,7 @@ export default function WorkspaceApp(){
  const [session,setSession]=useState<Session|null>(null);
  const [ready,setReady]=useState(false);
  const [authorized,setAuthorized]=useState(false);
+ const [isDemo,setIsDemo]=useState(false);
  const [ditherHover,setDitherHover]=useState(false);
  const [email,setEmail]=useState("");
  const [password,setPassword]=useState("");
@@ -93,33 +94,46 @@ export default function WorkspaceApp(){
  const token=session?.access_token;
 
  useEffect(()=>{
-  if(!browserDb){
-   let entered=false;
-   try{entered=sessionStorage.getItem("briefready-entered")==="1"}catch{}
-   if(!entered){
+  let entered=false;
+  let demoMode=false;
+  try{
+   entered=sessionStorage.getItem("briefready-entered")==="1";
+   demoMode=sessionStorage.getItem("briefready-demo-mode")==="1";
+  }catch{}
+
+  if(demoMode||!browserDb){
+   if(!entered&&!demoMode){
     router.replace("/login");
     return;
    }
+   setIsDemo(true);
    setProjects(readJson<Project[]>(demoKey,[]));
    setAuthorized(true);
    setReady(true);
    return;
   }
+
   browserDb.auth.getSession().then(({data})=>{
    setSession(data.session);
    if(!data.session){
     router.replace("/login");
     return;
    }
+   setIsDemo(false);
    setAuthorized(true);
    setReady(true);
   });
   const {data}=browserDb.auth.onAuthStateChange((_event,s)=>{
    setSession(s);
    if(!s){
-    setAuthorized(false);
-    router.replace("/login");
+    let stillDemo=false;
+    try{stillDemo=sessionStorage.getItem("briefready-demo-mode")==="1"}catch{}
+    if(!stillDemo){
+     setAuthorized(false);
+     router.replace("/login");
+    }
    }else{
+    setIsDemo(false);
     setAuthorized(true);
    }
   });
@@ -158,6 +172,7 @@ export default function WorkspaceApp(){
  },[token]);
 
  useEffect(()=>{
+  if(isDemo)return;
   if(session&&browserDb){
    browserDb.from("br_projects").select("*").order("updated_at",{ascending:false}).then(({data,error:e})=>{
     if(e)setError(e.message);
@@ -168,7 +183,7 @@ export default function WorkspaceApp(){
    setProject(null);
    setView("home");
   }
- },[session?.user.id]);
+ },[session?.user.id,isDemo]);
 
  // Combined replies (server-submitted private links + manually logged offline replies)
  const replies=useMemo(()=>{
@@ -222,14 +237,14 @@ export default function WorkspaceApp(){
  function updateList(p:Project){
   setProjects(prev=>{
    const list=[p,...prev.filter(x=>x.id!==p.id)];
-   if(!configured)localStorage.setItem(demoKey,JSON.stringify(list));
+   if(!configured||isDemo)localStorage.setItem(demoKey,JSON.stringify(list));
    return list;
   });
   setProject(p);
  }
 
  async function save(p:Project,existing:boolean){
-  if(!browserDb){
+  if(!browserDb||isDemo){
    const saved={...p,version:p.version+(existing?1:0),updated_at:new Date().toISOString()};
    updateList(saved);
    return saved;
@@ -527,7 +542,7 @@ export default function WorkspaceApp(){
     p=await save({id:crypto.randomUUID(),...form,title:form.title.trim(),points:[],questions:[],brief:"",version:1,updated_at:new Date().toISOString(),mode:"draft"},false);
    }
    let result:{points:Point[];questions:Question[];brief:string;mode:string};
-   if(!configured||local){
+   if(!configured||isDemo||local){
     const points=rulesAnalysis(p.original) as Point[];
     result={points,questions:questionsFor(points) as Question[],brief:makeBrief(points),mode:"Rules preview · not AI"};
    }else{
@@ -589,7 +604,7 @@ export default function WorkspaceApp(){
  }
 
  async function loadReplies(id:string){
-  if(!browserDb)return;
+  if(!browserDb||isDemo)return;
   const {data,error:e}=await browserDb.from("br_reply_links").select("id,project_id,questions,answers,used_at").eq("project_id",id).not("used_at","is",null);
   if(e)setError("Unable to load replies.");
   else setServerReplies((data||[]) as AnswerRow[]);
@@ -598,10 +613,10 @@ export default function WorkspaceApp(){
  async function remove(p:Project){
   if(!confirm("Delete this project and all its reply links?"))return;
   try{
-   if(browserDb){const {error:e}=await browserDb.from("br_projects").delete().eq("id",p.id);if(e)throw e}
+   if(browserDb&&!isDemo){const {error:e}=await browserDb.from("br_projects").delete().eq("id",p.id);if(e)throw e}
    const list=projects.filter(x=>x.id!==p.id);
    setProjects(list);
-   if(!configured)localStorage.setItem(demoKey,JSON.stringify(list));
+   if(!configured||isDemo)localStorage.setItem(demoKey,JSON.stringify(list));
    try{
     localStorage.removeItem(planStorageKey(p.id));
     localStorage.removeItem(rejectedStorageKey(p.id));
@@ -625,7 +640,7 @@ export default function WorkspaceApp(){
   try{
    let aiOptions:{verifiedStatus?:PointStatus;verifiedText?:string;followUpQuestion?:string;reason?:string}={};
    // Try optional Groq AI reply evaluation when connected and user didn't explicitly force status
-   if(configured&&token&&!forceStatus){
+   if(configured&&token&&!isDemo&&!forceStatus){
     try{
      const res=await fetch("/api/evaluate-reply",{
       method:"POST",
@@ -830,7 +845,7 @@ export default function WorkspaceApp(){
   setError("");
   try{
    let generated:ProjectPlan|null=null;
-   if(configured&&token&&!useLocal){
+   if(configured&&token&&!isDemo&&!useLocal){
     try{
      const res=await fetch("/api/plan",{
       method:"POST",
@@ -912,8 +927,8 @@ export default function WorkspaceApp(){
  ],[projects]);
 
  if(!ready||!authorized)return <div className="auth"><Brand/><p>Opening your workspace…</p></div>;
- if(!configured&&process.env.NODE_ENV==="production")return <div className="auth"><div className="authcard"><Brand/><h1>Workspace setup</h1><p>BriefReady is awaiting secure database configuration.</p></div></div>;
- if(configured&&!session)return (
+ if(!configured&&!isDemo&&process.env.NODE_ENV==="production")return <div className="auth"><div className="authcard"><Brand/><h1>Workspace setup</h1><p>BriefReady is awaiting secure database configuration.</p></div></div>;
+ if(configured&&!isDemo&&!session)return (
   <div className="auth">
    <form className="authcard" onSubmit={e=>{e.preventDefault();void authenticate(authMode==="signup")}}>
     <Brand/>
@@ -946,8 +961,12 @@ export default function WorkspaceApp(){
   if(item.id==="settings"||item.id==="profile"){setView("settings");return}
   if(item.id==="projects"){setView("projects");return}
   if(item.id==="signout"){
-   try{sessionStorage.removeItem("briefready-entered")}catch{}
-   if(browserDb){void browserDb.auth.signOut().then(()=>router.push("/login"))}
+   try{
+    sessionStorage.removeItem("briefready-entered");
+    sessionStorage.removeItem("briefready-demo-mode");
+   }catch{}
+   setIsDemo(false);
+   if(browserDb&&!isDemo){void browserDb.auth.signOut().then(()=>router.push("/login"))}
    else router.push("/login");
    return;
   }
@@ -969,9 +988,9 @@ export default function WorkspaceApp(){
     brandIcon={<img src="/mark.svg" alt=""/>}
     account={{
      id:"profile",
-     name:session?.user.email?.split("@")[0]||"Demo workspace",
-     detail:configured?"Connected":"Local preview",
-     initials:session?.user.email?.slice(0,2).toUpperCase()||"BR",
+     name:isDemo?"Demo workspace":(session?.user.email?.split("@")[0]||"Demo workspace"),
+     detail:isDemo?"Local preview":(configured?"Connected":"Local preview"),
+     initials:isDemo?"BR":(session?.user.email?.slice(0,2).toUpperCase()||"BR"),
      href:"#settings"
     }}
     defaultExpanded={true}

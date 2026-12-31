@@ -21,6 +21,7 @@ export interface VesperGlassAuthProps {
   glareStrength?: number;
   onSubmit?: (request: AuthRequest) => AuthResult;
   onSocial?: (provider: AuthProvider, mode: "signin" | "signup") => AuthResult;
+  onDemo?: () => void;
 }
 
 const copy = {
@@ -92,6 +93,7 @@ export function VesperGlassAuth({
   glareStrength,
   onSubmit,
   onSocial,
+  onDemo,
 }: VesperGlassAuthProps) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const [phase, setPhase] = useState<TransitionPhase>("idle");
@@ -386,6 +388,19 @@ export function VesperGlassAuth({
                 {text.switchLabel}
               </button>
             </p>
+            {onDemo && (
+              <div className="vg-demo-row">
+                <button
+                  type="button"
+                  className="vg-demo-btn"
+                  disabled={!!busy}
+                  onClick={onDemo}
+                >
+                  <span>Demo</span>
+                  <AuthIcon name="arrow" />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -954,6 +969,19 @@ const glassStyles = `
 .vg-social svg { width: 16px; height: 16px; }
 .vg-switch { text-align: center; color: var(--vg-muted); margin: 15px 0 0; font-size: 12px; }
 .vg-switch button { margin-left: 3px; }
+.vg-demo-row { display: flex; justify-content: center; margin-top: 12px; }
+.vg-demo-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 7px 18px; border-radius: 9999px;
+  border: 1px solid rgba(233, 213, 255, 0.3);
+  background: rgba(233, 213, 255, 0.1);
+  color: #f3e8ff; font-size: 12.5px; font-weight: 600;
+  transition: background 160ms, border-color 160ms, transform 120ms;
+}
+.vg-demo-btn svg { width: 14px; height: 14px; transition: transform 160ms; }
+.vg-demo-btn:hover { background: rgba(233, 213, 255, 0.2); border-color: rgba(240, 171, 252, 0.56); color: #ffffff; }
+.vg-demo-btn:hover svg { transform: translateX(2px); }
+.vg-demo-btn:active { transform: scale(.97); }
 .vg-card :is(button, input[type=checkbox]):focus-visible { outline: 2px solid var(--vg-focus); outline-offset: 3px; }
 .vg-status { padding: 9px 12px; margin: 12px 0 0; border-left: 2px solid var(--vg-silver-blue); color: var(--vg-pearl); font-size: 12px; background: light-dark(#f5eeff70, rgba(196, 181, 253, 0.1)); }
 .vg-status[data-error=true] { border-color: light-dark(#a34438, #fda4af); }

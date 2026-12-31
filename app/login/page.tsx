@@ -55,9 +55,18 @@ export default function LoginPage() {
     if (error) throw error;
     try {
       sessionStorage.setItem("briefready-entered", "1");
+      sessionStorage.removeItem("briefready-demo-mode");
     } catch {}
     navigateWithVenom("/workspace");
     return "Signed in! Opening your workspace…";
+  }
+
+  function handleDemo() {
+    try {
+      sessionStorage.setItem("briefready-entered", "1");
+      sessionStorage.setItem("briefready-demo-mode", "1");
+    } catch {}
+    navigateWithVenom("/workspace");
   }
 
   return (
@@ -102,6 +111,7 @@ export default function LoginPage() {
           tiltStrength={0.7}
           glareStrength={0.75}
           onSubmit={handleSubmit}
+          onDemo={handleDemo}
         />
       </motion.div>
     </main>
