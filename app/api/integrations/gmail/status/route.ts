@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "../../../../../lib/auth";
+import { cleanInboundDomain } from "../../../../../lib/crypto";
 import { gmailEnvStatus } from "../../../../../lib/gmail";
 
 export const runtime = "nodejs";
@@ -27,8 +28,8 @@ export async function GET(req: NextRequest) {
     {
       configured: env.configured,
       account: data || null,
-      inboundDomainConfigured: Boolean(process.env.RESEND_INBOUND_DOMAIN),
-      inboundDomain: process.env.RESEND_INBOUND_DOMAIN || null,
+      inboundDomainConfigured: Boolean(cleanInboundDomain(process.env.RESEND_INBOUND_DOMAIN)),
+      inboundDomain: cleanInboundDomain(process.env.RESEND_INBOUND_DOMAIN) || null,
       webhookConfigured: Boolean(process.env.RESEND_WEBHOOK_SECRET),
     },
     { headers }

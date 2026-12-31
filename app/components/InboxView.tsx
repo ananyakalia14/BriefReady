@@ -57,12 +57,22 @@ export default function InboxView({
   onNotice,
   onError,
   onGoSettings,
+  onPromoteToProject,
+  onOpenProject,
 }: {
   token: string | undefined;
   projects: Project[];
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
   onGoSettings: () => void;
+  onPromoteToProject: (payload: {
+    conversationId: string;
+    title: string;
+    client_name: string;
+    client_email: string;
+    original: string;
+  }) => Promise<void>;
+  onOpenProject: (projectId: string) => void;
 }) {
   const [clients, setClients] = useState<ClientRecord[]>([]);
   const [conversations, setConversations] = useState<ConversationWithClient[]>([]);
@@ -354,6 +364,39 @@ export default function InboxView({
     }
   }
 
+  async function moveToProject() {
+    if (!selectedConv) return;
+    const info = clientInfo(selectedConv);
+    const inboundBodies = messages
+      .filter((m) => m.direction === "inbound" && m.body_text.trim())
+      .map((m) => m.body_text.trim());
+    const combinedOriginal = (
+      inboundBodies.length
+        ? inboundBodies.join("\n\n---\n\n")
+        : selectedConv.subject
+    ).slice(0, 12000);
+    const safeOriginal =
+      combinedOriginal.length >= 10
+        ? combinedOriginal
+        : `${selectedConv.subject}: ${combinedOriginal}`.padEnd(12, ".");
+
+    setBusy(true);
+    onError("");
+    try {
+      await onPromoteToProject({
+        conversationId: selectedConv.id,
+        title: selectedConv.subject.slice(0, 160),
+        client_name: info?.name || "",
+        client_email: info?.email || "",
+        original: safeOriginal,
+      });
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Could not move conversation to a project.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function copy(val: string) {
     try {
       await navigator.clipboard.writeText(val);
@@ -591,8 +634,26 @@ export default function InboxView({
                 >
                   <Copy size={13} /> {inboundDomain ? "Copy address" : "Copy token"}
                 </button>
+                {selectedConv.project_id ? (
+                  <button
+                    className="primary"
+                    style={{ marginLeft: "auto", padding: "7px 14px", fontSize: 12 }}
+                    onClick={() => onOpenProject(selectedConv.project_id!)}
+                  >
+                    Open linked project →
+                  </button>
+                ) : (
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    style={{ marginLeft: "auto", padding: "7px 14px", fontSize: 12 }}
+                    onClick={() => void moveToProject()}
+                  >
+                    <Sparkles size={14} /> {busy ? "Creating…" : "Move to Project & Analyze →"}
+                  </button>
+                )}
                 <button className="secondary" disabled={busy} onClick={() => void prepareQuestionnaire()}>
-                  <Sparkles size={14} /> Prepare questionnaire
+                  <Mail size={14} /> Email draft
                 </button>
               </div>
 

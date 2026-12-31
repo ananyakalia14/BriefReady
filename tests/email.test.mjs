@@ -338,3 +338,16 @@ test("Gmail base64url body decoding preserves UTF-8 content", () => {
   const b64 = Buffer.from(original, "utf8").toString("base64url");
   assert.equal(Buffer.from(b64, "base64url").toString("utf8"), original);
 });
+
+function cleanInboundDomain(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return "";
+  const atIdx = s.lastIndexOf("@");
+  return (atIdx >= 0 ? s.slice(atIdx + 1) : s).trim();
+}
+
+test("cleanInboundDomain strips accidental <anything>@ prefix from RESEND_INBOUND_DOMAIN", () => {
+  assert.equal(cleanInboundDomain("<anything>@mouvuso.resend.app"), "mouvuso.resend.app");
+  assert.equal(cleanInboundDomain("mouvuso.resend.app"), "mouvuso.resend.app");
+  assert.equal(cleanInboundDomain("  demo.resend.app  "), "demo.resend.app");
+});

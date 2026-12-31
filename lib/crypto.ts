@@ -36,11 +36,22 @@ export function extractBareEmail(raw: string): string {
   return (angled ? angled[1] : s).trim().toLowerCase();
 }
 
+/**
+ * Sanitizes RESEND_INBOUND_DOMAIN so accidental prefixes like `<anything>@mouvuso.resend.app`
+ * are normalized cleanly to `mouvuso.resend.app`.
+ */
+export function cleanInboundDomain(raw?: string): string {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return "";
+  const atIdx = s.lastIndexOf("@");
+  return (atIdx >= 0 ? s.slice(atIdx + 1) : s).trim();
+}
+
 export function extractAliasFromRecipients(
   recipients: string[],
   expectedDomain?: string
 ): { token: string; address: string } | null {
-  const domainFilter = expectedDomain?.trim().toLowerCase() || "";
+  const domainFilter = cleanInboundDomain(expectedDomain);
   for (const raw of recipients) {
     const address = extractBareEmail(raw);
     const atIdx = address.lastIndexOf("@");
@@ -59,7 +70,7 @@ export function buildInboundAddress(aliasToken: string, domain?: string): string
   if (!isValidAliasToken(aliasToken)) {
     throw new Error("Invalid inbound alias token.");
   }
-  const cleanDomain = (domain || "").trim().toLowerCase();
+  const cleanDomain = cleanInboundDomain(domain);
   if (!cleanDomain) return `${aliasToken}@inbound.resend.app`;
   return `${aliasToken}@${cleanDomain}`;
 }

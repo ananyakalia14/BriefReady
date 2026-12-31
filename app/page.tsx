@@ -7,7 +7,7 @@ import {
  AlertCircle,Check,Menu,X,Trash2,Pencil,ListChecks
 } from "lucide-react";
 import {browserDb,configured} from "../lib/supabase";
-import type {Project,Point,PointStatus,Question,AnswerRow,ProjectPlan} from "../lib/types";
+import type {Project,Point,PointStatus,Question,AnswerRow,ProjectPlan,MessageRecord} from "../lib/types";
 import {
  SAMPLE,rulesAnalysis,questionsFor,makeBrief,readiness,replySuggestions,
  applyAcceptedReply,updatePointStatus,generateProjectPlan,categoryLabel,
@@ -77,6 +77,10 @@ export default function Home(){
  const [manualAnswers,setManualAnswers]=useState<Record<string,string>>({});
  const [editingPoint,setEditingPoint]=useState<{category:string;status:PointStatus;text:string}|null>(null);
  const [lastOutcome,setLastOutcome]=useState<{message:string;kind:"confirmed"|"unclear"|"missing"}|null>(null);
+ const [linkedConvId,setLinkedConvId]=useState<string|null>(null);
+ const [linkedMessages,setLinkedMessages]=useState<MessageRecord[]>([]);
+ const [syncingMail,setSyncingMail]=useState(false);
+ const [emailReplyCat,setEmailReplyCat]=useState<Record<string,string>>({});
 
  const token=session?.access_token;
 
@@ -247,8 +251,223 @@ export default function Home(){
   setShowManualForm(false);
   setManualAnswers({});
   setServerReplies([]);
+  setLinkedConvId(null);
+  setLinkedMessages([]);
   loadProjectExtras(p.id);
   void loadReplies(p.id);
+  void loadLinkedConversation(p.id);
+ }
+
+ async function loadLinkedConversation(projectId:string){
+  if(!token)return;
+  try{
+   const res=await fetch("/api/conversations",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+   if(!res.ok)return;
+   const data=await res.json();
+   const match=(data.conversations||[]).find((c:{project_id?:string|null;id:string})=>c.project_id===projectId);
+   if(!match){setLinkedConvId(null);setLinkedMessages([]);return}
+   setLinkedConvId(match.id);
+   const detailRes=await fetch("/api/conversations/"+encodeURIComponent(match.id),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+   if(detailRes.ok){
+    const detail=await detailRes.json();
+    setLinkedMessages((detail.messages||[]) as MessageRecord[]);
+   }
+  }catch{
+   // Non-blocking if email tables are not initialized yet
+  }
+ }
+
+ async function promoteConversationToProject(payload:{
+  conversationId:string;
+  title:string;
+  client_name:string;
+  client_email:string;
+  original:string;
+ }){
+  setBusy(true);
+  setError("");
+  setNotice("");
+  try{
+   const created=await save({
+    id:crypto.randomUUID(),
+    title:payload.title.trim()||"Client request",
+    client_name:payload.client_name,
+    client_email:payload.client_email,
+    original:payload.original,
+    points:[],
+    questions:[],
+    brief:"",
+    version:1,
+    updated_at:new Date().toISOString(),
+    mode:"draft"
+   },false);
+
+   let result:{points:Point[];questions:Question[];brief:string;mode:string};
+   if(configured&&token){
+    try{
+     const r=await fetch("/api/analyze",{
+      method:"POST",
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+      body:JSON.stringify({source:created.original})
+     });
+     const j=await r.json();
+     if(!r.ok)throw new Error(j.error||"AI analysis unavailable");
+     result=j;
+    }catch{
+     const points=rulesAnalysis(created.original) as Point[];
+     result={points,questions:questionsFor(points) as Question[],brief:makeBrief(points),mode:"Rules preview · not AI"};
+    }
+   }else{
+    const points=rulesAnalysis(created.original) as Point[];
+    result={points,questions:questionsFor(points) as Question[],brief:makeBrief(points),mode:"Rules preview · not AI"};
+   }
+
+   const saved=await save({...created,...result},true);
+   if(token){
+    await fetch("/api/conversations/"+encodeURIComponent(payload.conversationId),{
+     method:"PATCH",
+     headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+     body:JSON.stringify({project_id:saved.id,status:"in_progress"})
+    });
+   }
+   loadProjectExtras(saved.id);
+   setForm({title:saved.title,client_name:saved.client_name,client_email:saved.client_email,original:saved.original});
+   setView("review");
+   setTab("questions");
+   setLinkedConvId(payload.conversationId);
+   void loadLinkedConversation(saved.id);
+   void loadReplies(saved.id);
+   setNotice("Moved email into Projects & analyzed! Review and send your clarification questions right here.");
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ async function ensureLinkedConversation(p:Project):Promise<string|null>{
+  if(linkedConvId)return linkedConvId;
+  if(!token||!p.client_email)return null;
+  let clientId:string|null=null;
+  const cListRes=await fetch("/api/clients",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+  if(cListRes.ok){
+   const cList=await cListRes.json();
+   const existing=(cList.clients||[]).find((c:{email:string;id:string})=>c.email.toLowerCase()===p.client_email.toLowerCase());
+   if(existing)clientId=existing.id;
+  }
+  if(!clientId){
+   const cRes=await fetch("/api/clients",{
+    method:"POST",
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+    body:JSON.stringify({name:p.client_name||p.client_email.split("@")[0],email:p.client_email})
+   });
+   if(cRes.ok){
+    const cData=await cRes.json();
+    clientId=cData.client?.id||null;
+   }
+  }
+  if(!clientId)return null;
+  const convRes=await fetch("/api/conversations",{
+   method:"POST",
+   headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+   body:JSON.stringify({client_id:clientId,project_id:p.id,subject:p.title})
+  });
+  if(!convRes.ok)return null;
+  const convData=await convRes.json();
+  const newId=convData.conversation?.id||null;
+  if(newId)setLinkedConvId(newId);
+  return newId;
+ }
+
+ async function sendQuestionsViaGmail(){
+  if(!project||!token){
+   setError("Sign in to send questions via your connected Gmail.");
+   return;
+  }
+  if(!project.client_email){
+   setError("Add a client email to this project before sending via Gmail.");
+   return;
+  }
+  const selected=project.questions.filter(q=>q.selected&&q.text.trim());
+  if(!selected.length){
+   setError("Select at least one question first.");
+   return;
+  }
+  setBusy(true);
+  setError("");
+  try{
+   const saved=await save(project,true);
+   const convId=await ensureLinkedConversation(saved);
+   if(!convId)throw new Error("Could not link a client email conversation.");
+
+   // Also generate a private one-time /reply/[token] link so client can respond either by email or form
+   let replyLinkUrl=link;
+   if(!replyLinkUrl){
+    try{
+     const shareRes=await fetch("/api/share",{
+      method:"POST",
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+      body:JSON.stringify({projectId:saved.id,sendEmail:false})
+     });
+     if(shareRes.ok){
+      const sj=await shareRes.json();
+      if(sj.link){replyLinkUrl=sj.link;setLink(sj.link)}
+     }
+    }catch{}
+   }
+
+   const greeting=saved.client_name?.trim()||"there";
+   const bodyLines=[
+    `Hi ${greeting},`,
+    ``,
+    `Thanks for reaching out regarding "${saved.title}". To align on every detail before we get started, could you please clarify the questions below?`,
+    ``,
+    ...selected.map((q,i)=>`${i+1}. ${q.text}`),
+    ``,
+    ...(replyLinkUrl?[`You can answer via this private one-time link: ${replyLinkUrl}`,`Or simply reply directly to this email — your reply will appear right inside the project.`]:[`Simply reply directly to this email — your reply will appear right inside the project.`]),
+    ``,
+    `Best regards`
+   ];
+
+   const sendRes=await fetch("/api/communications/send",{
+    method:"POST",
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+    body:JSON.stringify({
+     conversation_id:convId,
+     subject:`Re: ${saved.title}`,
+     body_text:bodyLines.join("\n"),
+     idempotency_key:`proj-q:${saved.id}:v${saved.version}:${Date.now()}`
+    })
+   });
+   const sendData=await sendRes.json();
+   if(!sendRes.ok)throw new Error(sendData.error||"Could not send email via Gmail.");
+   setNotice("Questionnaire sent from your connected Gmail! Replies will appear under Client replies.");
+   await loadLinkedConversation(saved.id);
+  }catch(e){
+   setError(e instanceof Error?e.message:"Gmail send failed.");
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ async function syncLinkedProjectEmail(){
+  if(!project||!token)return;
+  setSyncingMail(true);
+  setError("");
+  try{
+   const res=await fetch("/api/integrations/gmail/sync",{
+    method:"POST",
+    headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+    body:JSON.stringify({maxResults:15})
+   });
+   const data=await res.json();
+   if(!res.ok)throw new Error(data.error||"Gmail sync failed.");
+   await loadLinkedConversation(project.id);
+   await loadReplies(project.id);
+   setNotice(data.importedCount>0?`Synced ${data.importedCount} new email(s) from Gmail.`:"Email thread is up to date.");
+  }catch(e){
+   setError(e instanceof Error?e.message:"Gmail sync failed.");
+  }finally{
+   setSyncingMail(false);
+  }
  }
 
  function create(){
@@ -365,13 +584,13 @@ export default function Home(){
   }
  }
 
- async function acceptReply(replyId:string,s:ReplySuggestion,forceStatus?:"confirmed"|"unclear"|"missing"){
+ async function acceptReply(replyId:string,s:ReplySuggestion,forceStatus?:"confirmed"|"unclear"|"missing",customReplyKey?:string){
   if(!project)return;
   setBusy(true);
   setError("");
   setLastOutcome(null);
   const oldScore=readiness(project.points);
-  const replyKey=replyId+":"+s.id;
+  const replyKey=customReplyKey||(replyId+":"+s.id);
   try{
    let aiOptions:{verifiedStatus?:PointStatus;verifiedText?:string;followUpQuestion?:string;reason?:string}={};
    // Try optional Groq AI reply evaluation when connected and user didn't explicitly force status
@@ -881,8 +1100,9 @@ export default function Home(){
       }
       {project.questions.length>0&&<div className="actions">
        <button className="secondary" disabled={busy} onClick={persist}>Save questions</button>
-       <button className="primary" disabled={busy||!project.questions.some(q=>q.selected)} onClick={()=>share(false)}><ShieldCheck size={17}/> Approve & create link</button>
-       <button className="secondary" disabled={busy||!project.client_email} onClick={()=>share(true)}><Mail size={17}/> Approve & email</button>
+       <button className="primary" disabled={busy||!project.questions.some(q=>q.selected)} onClick={()=>void sendQuestionsViaGmail()}><Mail size={17}/> Send via Gmail</button>
+       <button className="secondary" disabled={busy||!project.questions.some(q=>q.selected)} onClick={()=>share(false)}><ShieldCheck size={17}/> Approve & create link</button>
+       <button className="secondary" disabled={busy||!project.client_email} onClick={()=>share(true)}><Mail size={17}/> Email via Resend</button>
       </div>}
       {link&&<div className="sharebox">
        <b>Private client reply link · expires in 14 days</b>
@@ -903,8 +1123,9 @@ export default function Home(){
        </div>
        <div className="actions" style={{marginTop:0}}>
         {pendingReplyCount>1&&<button className="primary" disabled={busy} onClick={acceptAllPending}><CheckCircle2 size={15}/> Accept all ({pendingReplyCount})</button>}
+        {linkedConvId&&<button className="secondary" disabled={syncingMail} onClick={()=>void syncLinkedProjectEmail()}><RefreshCw size={15}/> {syncingMail?"Syncing Gmail…":"Sync Gmail replies"}</button>}
         <button className="secondary" onClick={()=>setShowManualForm(!showManualForm)}><Plus size={15}/> Log reply manually</button>
-        <button className="secondary" onClick={()=>loadReplies(project.id)}><RefreshCw size={15}/> Refresh</button>
+        <button className="secondary" onClick={()=>{void loadReplies(project.id);void loadLinkedConversation(project.id)}}><RefreshCw size={15}/> Refresh</button>
        </div>
       </div>
 
@@ -950,7 +1171,60 @@ export default function Home(){
        </div>
       )}
 
-      {replies.length===0
+      {linkedMessages.length>0&&(
+       <div className="replyset" style={{marginBottom:18}}>
+        <div className="sectionhead" style={{marginTop:0}}>
+         <h3>Linked Gmail thread ({linkedMessages.length} message{linkedMessages.length===1?"":"s"})</h3>
+         <button className="textbtn" onClick={()=>setView("inbox")}>Open in Inbox →</button>
+        </div>
+        {linkedMessages.filter(m=>m.direction==="inbound").map(m=>{
+         const msgKey="email:"+m.id;
+         const isAccepted=acceptedKeys.has(msgKey);
+         const selectedCat=emailReplyCat[m.id]||project.points.find(p=>p.status!=="confirmed")?.category||"deliverables";
+         return <article className={"point"+(isAccepted?" point--accepted":"")} key={msgKey}>
+          <div className="pointtop">
+           <div className="pointtop__left">
+            <b>{m.sender_email}</b>
+            <span className={"status "+(isAccepted?"confirmed":"unclear")}>{isAccepted?"Applied to project":"Email reply"}</span>
+           </div>
+           <small className="muted">{new Date(m.created_at).toLocaleString()}</small>
+          </div>
+          <blockquote style={{whiteSpace:"pre-wrap"}}>{m.body_text||"(No plain-text body)"}</blockquote>
+          {!isAccepted&&(
+           <div className="actions" style={{alignItems:"center"}}>
+            <select
+             className="select-input select-compact"
+             value={selectedCat}
+             onChange={e=>setEmailReplyCat({...emailReplyCat,[m.id]:e.target.value})}
+            >
+             {project.points.map(pt=><option key={pt.category} value={pt.category}>{pt.label} ({pt.status})</option>)}
+            </select>
+            <button
+             className="primary"
+             disabled={busy||!m.body_text.trim()}
+             onClick={()=>void acceptReply("email", {
+              id:project.questions.find(q=>q.category===selectedCat)?.id||selectedCat,
+              category:selectedCat,
+              label:categoryLabel(selectedCat),
+              question:`Email reply from ${m.sender_email}`,
+              answer:m.body_text.trim().slice(0,1500),
+              previous:project.points.find(p=>p.category===selectedCat)?.text||"",
+              kind:"review",
+              previewStatus:"unclear",
+              assessmentReason:"",
+              followUpQuestion:""
+             },undefined,msgKey)}
+            >
+             Apply to {categoryLabel(selectedCat)}
+            </button>
+           </div>
+          )}
+         </article>;
+        })}
+       </div>
+      )}
+
+      {replies.length===0&&linkedMessages.filter(m=>m.direction==="inbound").length===0
        ?<div className="empty"><MessageCircle size={30}/><h3>No client replies yet</h3><p>Send a private reply link from Clarification questions, or click “Log reply manually” to record answers received via email or chat.</p></div>
        :replies.map(r=>(
         <div className="replyset" key={r.id}>
@@ -1040,6 +1314,8 @@ export default function Home(){
       onNotice={setNotice}
       onError={setError}
       onGoSettings={()=>setView("settings")}
+      onPromoteToProject={promoteConversationToProject}
+      onOpenProject={id=>{const found=projects.find(x=>x.id===id);if(found)open(found);else setError("Project not found in workspace.")}}
      />
     )}
 
