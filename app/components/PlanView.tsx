@@ -31,6 +31,7 @@ export default function PlanView({
   plan,
   busy,
   onGenerate,
+  onSyncBlockers,
   onToggleTask,
   onCopy,
   onGoToQuestions,
@@ -39,6 +40,7 @@ export default function PlanView({
   plan: ProjectPlan | null;
   busy: boolean;
   onGenerate: (useLocal?: boolean) => void;
+  onSyncBlockers: () => void;
   onToggleTask: (phaseId: string, taskId: string) => void;
   onCopy: (text: string) => void;
   onGoToQuestions: () => void;
@@ -167,11 +169,20 @@ export default function PlanView({
           <div className="sectionhead" style={{ marginTop: 0 }}>
             <div>
               <h3>Open blockers before kickoff ({plan.openBlockers.length})</h3>
-              <p className="muted small">Clarify these with the client so schedules and build tasks stay accurate.</p>
+              <p className="muted small">
+                {project.questions.some((q) => q.origin === "plan_blocker")
+                  ? `${project.questions.filter((q) => q.origin === "plan_blocker").length} blocker question(s) synced automatically to Clarification questions.`
+                  : "Move these blockers straight into Clarification questions to ask the client."}
+              </p>
             </div>
-            <button className="secondary" onClick={onGoToQuestions}>
-              Open questions <ArrowRight size={15} />
-            </button>
+            <div className="actions" style={{ marginTop: 0 }}>
+              <button className="secondary" disabled={busy} onClick={onSyncBlockers}>
+                <RefreshCw size={14} /> Sync to questions
+              </button>
+              <button className="primary" onClick={onGoToQuestions}>
+                Open questions ({project.questions.length}) <ArrowRight size={15} />
+              </button>
+            </div>
           </div>
           <ul>
             {plan.openBlockers.map((b, i) => (

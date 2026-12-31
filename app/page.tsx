@@ -10,7 +10,8 @@ import {browserDb,configured} from "../lib/supabase";
 import type {Project,Point,PointStatus,Question,AnswerRow,ProjectPlan} from "../lib/types";
 import {
  SAMPLE,rulesAnalysis,questionsFor,makeBrief,readiness,replySuggestions,
- applyAcceptedReply,updatePointStatus,generateProjectPlan,categoryLabel
+ applyAcceptedReply,updatePointStatus,generateProjectPlan,categoryLabel,
+ syncPlanBlockersToQuestions,reauditPoints
 } from "../lib/engine.mjs";
 import PlanView from "./components/PlanView";
 
@@ -72,7 +73,7 @@ export default function Home(){
  const [showManualForm,setShowManualForm]=useState(false);
  const [manualAnswers,setManualAnswers]=useState<Record<string,string>>({});
  const [editingPoint,setEditingPoint]=useState<{category:string;status:PointStatus;text:string}|null>(null);
- const [lastOutcome,setLastOutcome]=useState<{message:string;kind:"confirmed"|"unclear"}|null>(null);
+ const [lastOutcome,setLastOutcome]=useState<{message:string;kind:"confirmed"|"unclear"|"missing"}|null>(null);
 
  const token=session?.access_token;
 
@@ -321,7 +322,7 @@ export default function Home(){
   }
  }
 
- async function acceptReply(replyId:string,s:ReplySuggestion,forceStatus?:"confirmed"|"unclear"){
+ async function acceptReply(replyId:string,s:ReplySuggestion,forceStatus?:"confirmed"|"unclear"|"missing"){
   if(!project)return;
   setBusy(true);
   setError("");
@@ -370,16 +371,21 @@ export default function Home(){
    }
 
    const delta=applied.readinessScore-oldScore;
-   const deltaText=delta>0?`Readiness increased ${oldScore}% → ${applied.readinessScore}% (+${delta}%).`:`Readiness is ${applied.readinessScore}%.`;
+   const deltaText=delta>0?`Readiness increased ${oldScore}% → ${applied.readinessScore}% (+${delta}%).`:delta<0?`Readiness adjusted ${oldScore}% → ${applied.readinessScore}%.`:`Readiness is ${applied.readinessScore}%.`;
    if(applied.nextStatus==="confirmed"){
     const msg=`${s.label} updated to Confirmed. Brief and requirements synced. ${deltaText}`+(applied.readinessScore===100?" All areas confirmed — ready to generate your plan!":"");
     setNotice(msg);
     setLastOutcome({message:msg,kind:"confirmed"});
-   }else{
-    const roundLabel=applied.followUp?.round?`Round ${applied.followUp.round} `:"";
-    const msg=`${s.label} saved as Unclear (${applied.reason}) Added a ${roundLabel}follow-up question in Clarification questions.`;
+   }else if(applied.answerStatus==="confirmed"&&applied.remainingInCategory>0){
+    const msg=`Answer recorded for ${s.label}. ${applied.remainingInCategory} other open question(s) remain in this area before it can be marked Confirmed.`;
     setNotice(msg);
     setLastOutcome({message:msg,kind:"unclear"});
+   }else{
+    const statusLabel=applied.nextStatus==="missing"?"Missing":"Unclear";
+    const roundLabel=applied.followUp?.round?`Round ${applied.followUp.round} `:"";
+    const msg=`${s.label} marked ${statusLabel} (${applied.reason}) Added a ${roundLabel}follow-up question to Clarification questions. ${deltaText}`;
+    setNotice(msg);
+    setLastOutcome({message:msg,kind:applied.nextStatus==="missing"?"missing":"unclear"});
    }
   }catch(e){
    setError(e instanceof Error?e.message:"Could not apply reply.");
@@ -483,6 +489,48 @@ export default function Home(){
   setNotice("Client reply logged. Review and accept each answer below to update requirements and readiness.");
  }
 
+ async function reauditCurrent(){
+  if(!project)return;
+  setBusy(true);
+  setError("");
+  try{
+   const oldScore=readiness(project.points);
+   const audit=reauditPoints(project.points,project.questions,project.brief);
+   if(!audit.flagged.length){
+    setNotice("Clarity check passed — all currently confirmed requirements look specific and complete.");
+    return;
+   }
+   await save({...project,points:audit.points as Point[],questions:audit.questions as Question[],brief:audit.brief},true);
+   const labels=audit.flagged.map((f:{label:string;to:string})=>`${f.label} (${f.to})`).join(", ");
+   setNotice(`Clarity re-audit flagged ${audit.flagged.length} vague area(s): ${labels}. Readiness ${oldScore}% → ${audit.readinessScore}%. Follow-up questions were added automatically.`);
+   setTab("questions");
+  }catch(e){
+   setError(e instanceof Error?e.message:"Re-audit failed.");
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ async function syncBlockersNow(){
+  if(!project||!plan)return;
+  setBusy(true);
+  setError("");
+  try{
+   const synced=syncPlanBlockersToQuestions(project.questions,plan,project.points);
+   if(synced.addedCount>0){
+    await save({...project,questions:synced.questions as Question[]},true);
+    setNotice(`Added ${synced.addedCount} blocker question(s) to Clarification questions. Review and send a new client link.`);
+   }else{
+    setNotice("All open plan blockers are already in Clarification questions.");
+   }
+   setTab("questions");
+  }catch(e){
+   setError(e instanceof Error?e.message:"Could not sync blocker questions.");
+  }finally{
+   setBusy(false);
+  }
+ }
+
  async function generatePlan(useLocal=false){
   if(!project)return;
   setBusy(true);
@@ -513,8 +561,16 @@ export default function Home(){
     generated=generateProjectPlan(project) as ProjectPlan;
    }
    savePlanLocal(project.id,generated);
+
+   // Automatically push any new open plan blockers into Clarification questions and save
+   const synced=syncPlanBlockersToQuestions(project.questions,generated,project.points);
+   if(synced.addedCount>0){
+    await save({...project,questions:synced.questions as Question[]},true);
+    setNotice(`Project plan generated! ${synced.addedCount} blocker question(s) were automatically added to Clarification questions.`);
+   }else{
+    setNotice("Project plan generated from your latest requirements.");
+   }
    setTab("plan");
-   setNotice("Project plan generated from your latest requirements.");
   }catch(e){
    setError(e instanceof Error?e.message:"Could not generate plan.");
   }finally{
@@ -669,7 +725,15 @@ export default function Home(){
        <p className="muted small" style={{marginTop:10}}><ShieldCheck size={15}/> Immutable source text</p>
       </section>
       <section className="evidence">
-       <div className="sectionhead"><h2>Requirements & deliverables</h2><span>{project.points.length} checklist items</span></div>
+       <div className="sectionhead" style={{marginTop:0}}>
+        <h2>Requirements & deliverables</h2>
+        <div className="actions" style={{marginTop:0}}>
+         <span className="small muted">{project.points.length} checklist items</span>
+         <button className="secondary" disabled={busy} onClick={reauditCurrent} title="Re-check confirmed requirements for vague phrasing and queue follow-up questions">
+          <ShieldCheck size={14}/> Re-check clarity
+         </button>
+        </div>
+       </div>
        {project.points.map(p=>{
         const isEditing=editingPoint?.category===p.category;
         return <article className="point" key={p.id}>
@@ -741,7 +805,9 @@ export default function Home(){
          <div>
           <div className="question__meta">
            <span className="small muted">{categoryLabel(q.category)} · Priority {q.priority}</span>
-           {(q.round||1)>1&&<span className="round-badge">Round {q.round} follow-up</span>}
+           {q.origin==="plan_blocker"&&<span className="plan-origin-badge">From plan blocker</span>}
+           {(q.round||1)>1&&q.origin!=="plan_blocker"&&<span className="round-badge">Round {q.round} follow-up</span>}
+           <button className="iconbtn" style={{marginLeft:"auto",padding:2}} title="Remove question" aria-label={"Remove question "+(i+1)} onClick={()=>setProject({...project,questions:project.questions.filter(x=>x.id!==q.id)})}><X size={14}/></button>
           </div>
           {q.reason&&<p className="question__reason">{q.reason}</p>}
           <textarea rows={2} maxLength={1000} value={q.text} onChange={e=>setProject({...project,questions:project.questions.map(x=>x.id===q.id?{...x,text:e.target.value}:x)})}/>
@@ -782,8 +848,16 @@ export default function Home(){
        <div className={lastOutcome.kind==="confirmed"?"outcome-banner outcome-banner--confirmed":"outcome-banner outcome-banner--unclear"}>
         {lastOutcome.kind==="confirmed"?<CheckCircle2 size={17}/>:<AlertCircle size={17}/>}
         <span>{lastOutcome.message}</span>
-        {lastOutcome.kind==="unclear"&&<button className="secondary" onClick={()=>setTab("questions")}>Review follow-up →</button>}
+        {lastOutcome.kind!=="confirmed"&&<button className="primary" onClick={()=>setTab("questions")}>Open new questions & create link →</button>}
         {score===100&&<button className="primary" onClick={()=>{if(plan)setTab("plan");else void generatePlan(false)}}>Generate plan →</button>}
+       </div>
+      )}
+
+      {!lastOutcome&&pendingReplyCount===0&&project.questions.length>0&&replies.length>0&&(
+       <div className="outcome-banner outcome-banner--unclear">
+        <AlertCircle size={17}/>
+        <span>{project.questions.length} open clarification question(s) are ready for the next client round.</span>
+        <button className="primary" onClick={()=>setTab("questions")}>Open questions & send link →</button>
        </div>
       )}
 
@@ -831,8 +905,8 @@ export default function Home(){
              </span>
             </div>
             {!done&&(
-             <span className={"preview-pill "+(s.previewStatus==="confirmed"?"preview-pill--confirmed":"preview-pill--unclear")}>
-              {s.previewStatus==="confirmed"?"→ Will confirm requirement":"→ Needs follow-up"}
+             <span className={"preview-pill "+(s.previewStatus==="confirmed"?"preview-pill--confirmed":s.previewStatus==="missing"?"preview-pill--missing":"preview-pill--unclear")}>
+              {s.previewStatus==="confirmed"?"→ Will confirm requirement":s.previewStatus==="missing"?"→ Missing — needs follow-up":"→ Unclear — needs follow-up"}
              </span>
             )}
            </div>
@@ -855,10 +929,13 @@ export default function Home(){
             ):(
              <>
               <button className="primary" disabled={busy} onClick={()=>acceptReply(r.id,s)}>
-               {busy?"Applying…":s.previewStatus==="confirmed"?"Accept & mark confirmed":"Accept & add follow-up"}
+               {busy?"Applying…":s.previewStatus==="confirmed"?"Accept & mark confirmed":s.previewStatus==="missing"?"Mark missing & add follow-up":"Mark unclear & add follow-up"}
               </button>
               {s.previewStatus==="confirmed"&&(
-               <button className="secondary" disabled={busy} onClick={()=>acceptReply(r.id,s,"unclear")}>Accept as unclear (follow up)</button>
+               <>
+                <button className="secondary" disabled={busy} onClick={()=>acceptReply(r.id,s,"unclear")}>Mark unclear (follow up)</button>
+                <button className="secondary" disabled={busy} onClick={()=>acceptReply(r.id,s,"missing")}>Mark missing</button>
+               </>
               )}
               <button className="secondary" disabled={busy} onClick={()=>rejectReply(key)}>Reject</button>
              </>
@@ -884,6 +961,7 @@ export default function Home(){
        plan={plan}
        busy={busy}
        onGenerate={generatePlan}
+       onSyncBlockers={syncBlockersNow}
        onToggleTask={togglePlanTask}
        onCopy={copy}
        onGoToQuestions={()=>setTab("questions")}

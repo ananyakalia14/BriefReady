@@ -2,7 +2,8 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {
  verifyQuote,validateAnalysis,rulesAnalysis,questionsFor,readiness,replySuggestions,
- makeBrief,classifyReplyAnswer,applyAcceptedReply,updatePointStatus,generateProjectPlan,formatPlanMarkdown,SAMPLE
+ makeBrief,classifyReplyAnswer,applyAcceptedReply,updatePointStatus,generateProjectPlan,
+ formatPlanMarkdown,syncPlanBlockersToQuestions,reauditPoints,SAMPLE,MAX_QUESTIONS
 } from "../lib/engine.mjs";
 
 test("reject fabricated evidence",()=>{assert.equal(validateAnalysis("We need a site",[{category:"deadline",status:"confirmed",quote:"by Friday",text:"Friday"}]).find(p=>p.category==="deadline").status,"missing")});
@@ -19,6 +20,7 @@ test("concrete reply updates requirement, brief in place, removes question, and 
  const beforeConfirmed=pts.filter(p=>p.status==="confirmed").length;
 
  const result=applyAcceptedReply(pts,qs,brief,{
+  id:"deadline",
   category:"deadline",
   question:"What exact date should the project be ready?",
   answer:"Please launch by May 15, 2027."
@@ -46,6 +48,7 @@ test("vague reply stays unclear and generates Round 2 follow-up question",()=>{
  assert.equal(classifyReplyAnswer("acceptance","ok").status,"unclear");
 
  const result=applyAcceptedReply(pts,qs,brief,{
+  id:"deadline",
   category:"deadline",
   question:"What exact date should the project be ready?",
   answer:"As soon as possible, we are flexible."
@@ -56,6 +59,83 @@ test("vague reply stays unclear and generates Round 2 follow-up question",()=>{
  assert.ok(result.followUp,"follow-up question must be generated");
  assert.equal(result.followUp.round,2);
  assert.equal(result.questions.some(q=>q.category==="deadline"&&q.round===2),true);
+});
+
+test("real-world vague deliverables, content, and undecided replies are flagged unclear or missing",()=>{
+ const del=classifyReplyAnswer(
+  "deliverables",
+  "there should be all standard pages like home n all, and also admin and role based access and careers blogs etc"
+ );
+ assert.equal(del.status,"unclear");
+ assert.ok(del.followUpQuestion.length>15);
+
+ const content=classifyReplyAnswer("content","i will give by tomorrow");
+ assert.equal(content.status,"unclear");
+ assert.match(content.followUpQuestion,/assets|copy|logo/i);
+
+ const roles=classifyReplyAnswer("features","We need an admin panel with role based access");
+ assert.equal(roles.status,"unclear");
+ assert.match(roles.followUpQuestion,/roles/i);
+
+ assert.equal(classifyReplyAnswer("deadline","no idea").status,"missing");
+ assert.equal(classifyReplyAnswer("acceptance","don't know yet").status,"missing");
+});
+
+test("plan blockers automatically sync into unique Clarification questions capped at DB limit",()=>{
+ const pts=rulesAnalysis("Create a website for an Outdoor Advertising Agency.");
+ const existing=questionsFor(pts);
+ const plan={
+  openBlockers:[
+   "Client has not yet provided content and assets; delivery cannot proceed without them.",
+   "Exact hosting environment specifications (e.g., domain, server type) are not defined.",
+   "No clear definition of the required user roles and permissions for the admin panel.",
+   "No confirmation of the technology stack or third-party integrations (e.g., CMS, analytics)."
+  ]
+ };
+ const synced=syncPlanBlockersToQuestions(existing,plan,pts);
+ assert.ok(synced.addedCount>=3,"should add multiple plan blocker questions");
+ assert.ok(synced.questions.some(q=>/hosting/i.test(q.text)));
+ assert.ok(synced.questions.some(q=>/roles/i.test(q.text)));
+ assert.ok(synced.questions.some(q=>/stack|integration/i.test(q.text)));
+ assert.ok(synced.questions.length<=MAX_QUESTIONS);
+ const ids=new Set(synced.questions.map(q=>q.id));
+ assert.equal(ids.size,synced.questions.length,"all question ids must be unique");
+});
+
+test("answering one question in a multi-question category preserves sibling plan-blocker questions",()=>{
+ const pts=[
+  {id:"features",category:"features",label:"Features",status:"unclear",text:"Admin panel and integrations",quote:"",conflict:false,secondaryQuote:""}
+ ];
+ const qs=[
+  {id:"pb-features-1",category:"features",text:"Which user roles are needed for the admin panel?",selected:true,priority:1,round:2,origin:"plan_blocker"},
+  {id:"pb-features-2",category:"features",text:"Which third-party integrations do you need?",selected:true,priority:1,round:2,origin:"plan_blocker"}
+ ];
+ const res=applyAcceptedReply(pts,qs,"Features: Admin panel and integrations",{
+  id:"pb-features-1",
+  category:"features",
+  question:qs[0].text,
+  answer:"Super admin (can manage users and publish), Editor (can edit and publish blogs), and Viewer (read-only)."
+ });
+ assert.equal(res.answerStatus,"confirmed");
+ assert.equal(res.remainingInCategory,1);
+ assert.equal(res.nextStatus,"unclear","category stays unclear while sibling question remains open");
+ assert.equal(res.questions.some(q=>q.id==="pb-features-1"),false);
+ assert.equal(res.questions.some(q=>q.id==="pb-features-2"),true,"sibling question must be preserved");
+});
+
+test("reauditPoints catches previously over-confirmed vague answers and adds follow-up questions",()=>{
+ const pts=[
+  {id:"deliverables",category:"deliverables",label:"Deliverables",status:"confirmed",text:"All standard pages like home n all etc",quote:"there should be all standard pages like home n all, and also admin and role based access and careers blogs etc",conflict:false,secondaryQuote:"",source:"client_reply"},
+  {id:"content",category:"content",label:"Content & assets",status:"confirmed",text:"i will give by tomorrow",quote:"i will give by tomorrow",conflict:false,secondaryQuote:"",source:"client_reply"},
+  {id:"deadline",category:"deadline",label:"Timeline",status:"confirmed",text:"Launch by June 15, 2027",quote:"Launch by June 15, 2027",conflict:false,secondaryQuote:"",source:"client_reply"}
+ ];
+ const res=reauditPoints(pts,[],makeBrief(pts));
+ assert.equal(res.flagged.length,2);
+ assert.equal(res.points.find(p=>p.category==="deliverables").status,"unclear");
+ assert.equal(res.points.find(p=>p.category==="content").status,"unclear");
+ assert.equal(res.points.find(p=>p.category==="deadline").status,"confirmed");
+ assert.equal(res.questions.length,2);
+ assert.ok(res.readinessScore<100);
 });
 
 test("all resolved replies reach 100% readiness and empty questions",()=>{
@@ -71,7 +151,7 @@ test("all resolved replies reach 100% readiness and empty questions",()=>{
   acceptance:"Passes mobile responsiveness test, contact form delivery check, and client sign-off."
  };
  for(const [cat,ans] of Object.entries(answers)){
-  const res=applyAcceptedReply(pts,qs,brief,{category:cat,question:"",answer:ans},{replyKey:`r1:${cat}`});
+  const res=applyAcceptedReply(pts,qs,brief,{id:cat,category:cat,question:"",answer:ans},{replyKey:`r1:${cat}`});
   pts=res.points;qs=res.questions;brief=res.brief;
  }
  assert.equal(readiness(pts),100);

@@ -32,6 +32,7 @@ export type Question = {
   round?: number;
   reason?: string;
   parentAnswer?: string;
+  origin?: "checklist" | "follow_up" | "plan_blocker";
 };
 
 export type Project = {
@@ -90,6 +91,12 @@ export type PlanRisk = {
   mitigation: string;
 };
 
+export type PlanSuggestedQuestion = {
+  category: string;
+  question: string;
+  reason?: string;
+};
+
 export type ProjectPlan = {
   summary: string;
   readinessAtGeneration: number;
@@ -97,6 +104,7 @@ export type ProjectPlan = {
   mode: string;
   timelineNote: string;
   openBlockers: string[];
+  suggestedQuestions?: PlanSuggestedQuestion[];
   phases: PlanPhase[];
   deliverables: PlanDeliverable[];
   risks: PlanRisk[];

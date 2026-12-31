@@ -88,3 +88,5 @@
 .plan-deliverables,.plan-risks{display:grid;gap:10px}
 .plan-deliverable,.plan-risk{padding:12px;border:1px solid var(--line);border-radius:10px;background:#fafafe}
 @media(max-width:900px){.plan-stats,.plan-two-col{grid-template-columns:1fr}}
+.plan-origin-badge{font-size:10px;font-weight:700;padding:2px 8px;border-radius:99px;background:#ede9fe;color:#5646d7}
+.preview-pill--missing{background:#ffedf0;color:#aa4352}
