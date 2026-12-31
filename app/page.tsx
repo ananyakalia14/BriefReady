@@ -55,6 +55,7 @@ export default function Home(){
  const [ready,setReady]=useState(false);
  const [email,setEmail]=useState("");
  const [password,setPassword]=useState("");
+ const [authMode,setAuthMode]=useState<"signin"|"signup">("signin");
  const [authBusy,setAuthBusy]=useState(false);
  const [projects,setProjects]=useState<Project[]>([]);
  const [project,setProject]=useState<Project|null>(null);
@@ -179,11 +180,20 @@ export default function Home(){
  async function authenticate(signup:boolean){
   setAuthBusy(true);
   setError("");
+  setNotice("");
   try{
    if(!browserDb)return;
-   const result=signup?await browserDb.auth.signUp({email,password}):await browserDb.auth.signInWithPassword({email,password});
+   const cleanEmail=email.trim();
+   if(!cleanEmail||!cleanEmail.includes("@"))throw new Error("Enter a valid email address.");
+   if(password.length<6)throw new Error("Password must be at least 6 characters.");
+   const result=signup
+    ?await browserDb.auth.signUp({email:cleanEmail,password})
+    :await browserDb.auth.signInWithPassword({email:cleanEmail,password});
    if(result.error)throw result.error;
-   if(signup&&!result.data.session)setNotice("Check your email to confirm your account.");
+   if(signup&&!result.data.session){
+    setNotice("Account created! Check your email to confirm your address, then sign in.");
+    setAuthMode("signin");
+   }
   }catch(e){
    setError(e instanceof Error?e.message:"Authentication failed.");
   }finally{
@@ -595,7 +605,27 @@ export default function Home(){
 
  if(!ready)return <div className="auth"><Brand/><p>Opening your workspace…</p></div>;
  if(!configured&&process.env.NODE_ENV==="production")return <div className="auth"><div className="authcard"><Brand/><h1>Workspace setup</h1><p>BriefReady is awaiting secure database configuration.</p></div></div>;
- if(configured&&!session)return <div className="auth"><div className="authcard"><Brand/><h1>Welcome to BriefReady.</h1><p>Turn messy requests into projects everyone understands.</p><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters"/></label>{error&&<p className="error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}<button className="primary full" disabled={authBusy||!email||password.length<6} onClick={()=>authenticate(false)}>Sign in <ArrowRight size={17}/></button><p className="small muted">Use an existing approved workspace account. Self-registration is disabled for this shared database.</p></div></div>;
+ if(configured&&!session)return (
+  <div className="auth">
+   <form className="authcard" onSubmit={e=>{e.preventDefault();void authenticate(authMode==="signup")}}>
+    <Brand/>
+    <h1>{authMode==="signup"?"Create your workspace.":"Welcome to BriefReady."}</h1>
+    <p>{authMode==="signup"?"Sign up to start analyzing client requests in your own private workspace.":"Turn messy requests into projects everyone understands."}</p>
+    <div className="auth-tabs" role="tablist" aria-label="Authentication mode">
+     <button type="button" role="tab" aria-selected={authMode==="signin"} className={authMode==="signin"?"active":""} onClick={()=>{setAuthMode("signin");setError("");setNotice("")}}>Sign in</button>
+     <button type="button" role="tab" aria-selected={authMode==="signup"} className={authMode==="signup"?"active":""} onClick={()=>{setAuthMode("signup");setError("");setNotice("")}}>Sign up</button>
+    </div>
+    <label>Email<input type="email" autoComplete="email" required value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></label>
+    <label>Password<input type="password" autoComplete={authMode==="signup"?"new-password":"current-password"} required minLength={6} value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters"/></label>
+    {error&&<p className="error" role="alert">{error}</p>}
+    {notice&&<p className="notice" role="status">{notice}</p>}
+    <button type="submit" className="primary full" disabled={authBusy||!email.trim()||password.length<6}>
+     {authBusy?(authMode==="signup"?"Creating account…":"Signing in…"):(authMode==="signup"?"Create account":"Sign in")} <ArrowRight size={17}/>
+    </button>
+    <p className="small muted auth-foot"><ShieldCheck size={14}/> Every account has a private, owner-scoped workspace protected by row-level security.</p>
+   </form>
+  </div>
+ );
 
  return <div className="shell">
   <aside className={mobile?"sidebar open":"sidebar"}>

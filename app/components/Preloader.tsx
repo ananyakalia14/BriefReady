@@ -1,14 +1,24 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 
-const MIN_DURATION_MS = 1100;
-const FADE_DURATION_MS = 400;
+const MIN_DURATION_MS = 700;
+const FADE_DURATION_MS = 300;
 
 export default function Preloader() {
-  const [phase, setPhase] = useState<"visible" | "fading" | "hidden">("visible");
+  const pathname = usePathname();
+  const isReplyPage = Boolean(pathname?.startsWith("/reply/"));
+  const [phase, setPhase] = useState<"visible" | "fading" | "hidden">(
+    isReplyPage ? "hidden" : "visible"
+  );
 
   useEffect(() => {
+    if (isReplyPage) {
+      setPhase("hidden");
+      return;
+    }
+
     const start = Date.now();
     let fadeTimer: ReturnType<typeof setTimeout> | undefined;
     let hideTimer: ReturnType<typeof setTimeout> | undefined;
@@ -33,9 +43,9 @@ export default function Preloader() {
       if (fadeTimer) clearTimeout(fadeTimer);
       if (hideTimer) clearTimeout(hideTimer);
     };
-  }, []);
+  }, [isReplyPage]);
 
-  if (phase === "hidden") return null;
+  if (isReplyPage || phase === "hidden") return null;
 
   return (
     <div

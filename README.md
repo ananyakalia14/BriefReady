@@ -5,11 +5,11 @@
 
   ### Clarify. Align. Deliver.
 
-  **The pre-kickoff requirement intelligence platform that turns vague client requests into evidence-backed, actionable project briefs.**
+  **The pre-kickoff requirement intelligence platform that turns vague client requests into evidence-backed briefs, iterative clarification rounds, and grounded execution plans.**
 
   [![Verify BriefReady](https://github.com/ananyakalia14/BriefReady/actions/workflows/ci.yml/badge.svg)](https://github.com/ananyakalia14/BriefReady/actions/workflows/ci.yml)
-  
-  [Live application](https://briefready-tau-eight.vercel.app) · [How it works](#how-it-works) · [Architecture](#architecture) · [Getting started](#getting-started)
+
+  [Live application](https://briefready-tau-eight.vercel.app) · [How it works](#how-it-works) · [Architecture](#architecture) · [Getting started](#getting-started) · [Testing](#testing) · [Roadmap](#roadmap)
 
 </div>
 
@@ -17,93 +17,79 @@
 
 ## Overview
 
-Projects often go wrong before development even starts. A client asks for a “modern website,” wants it delivered “quickly,” and expects the development team to fill in the details. Those assumptions lead to unclear scope, repeated revisions, missed expectations and unnecessary rework.
+Projects often go wrong before development even starts. A client asks for a “modern website,” wants it delivered “quickly,” expects “all standard pages like home n all… etc.,” and says they will send content “tomorrow.” Those gaps turn into scope creep, missed expectations, and rework.
 
-**BriefReady identifies those gaps before kickoff.** It analyzes a client's original request, classifies requirements according to available evidence, proposes targeted clarification questions, and produces an editable brief that both sides can progressively refine.
+**BriefReady closes those gaps before kickoff.** It analyzes the client's original request, verifies every quoted piece of evidence in code, generates targeted clarification questions, collects replies through private one-time links, catches vague or incomplete answers automatically (queuing Round 2+ follow-ups instead of falsely inflating readiness), and converts the verified brief into a phased **Project Plan** whose open blockers automatically feed back into **Clarification questions**.
 
-Unlike a conventional AI summarizer, BriefReady keeps the source request visible alongside its findings. It verifies quoted evidence in code, requires human approval before sharing clarification questions, and never silently overwrites the freelancer's edited brief when a client responds.
-
-## What makes BriefReady different?
+## Complete feature list
 
 | Feature | Why it matters |
 | :--- | :--- |
-| **Evidence-backed analysis** | Every confirmed or unclear requirement must have a matching quote from the original client request. Unverified quotes are rejected. |
-| **Requirement classification** | Separates confirmed, unclear and missing information so teams can see the difference between facts and gaps. |
-| **Readiness assessment** | Quantifies the proportion of six checklist areas with confirmed evidence, without pretending to guarantee project success. |
-| **Targeted clarification** | Generates editable, prioritized questions based on outstanding requirements. |
-| **Private client replies** | Clients respond through a unique, expiring link without needing a BriefReady account. |
-| **Human-in-the-loop review** | Client answers are surfaced as suggested changes; the project owner decides whether to incorporate them. |
-| **Editable project brief** | Turns the reviewed requirements into a practical document that can be saved and copied. |
+| **Supabase Auth (Sign in & Sign up)** | Anyone can create a private, isolated account protected by PostgreSQL row-level security (`owner_id = auth.uid()`). |
+| **Evidence-backed extraction** | Every confirmed or unclear requirement must match a verbatim quote from the source request; fabricated quotes are rejected server-side. |
+| **6-area requirement checklist** | Tracks `deliverables`, `features`, `content`, `deadline`, `responsibilities`, and `acceptance` consistently with live readiness %. |
+| **Strict reply verification** | Classifies client replies as `confirmed`, `unclear`, or `missing`. Open-ended phrases (`"etc."`, `"n all"`, `"all standard pages"`), undefined admin roles, and content replies lacking asset names are flagged instead of over-confirmed. |
+| **Live readiness & requirement sync** | Accepting concrete replies updates the requirement, brief section (in place, preserving custom notes), confirmed count, and readiness % immediately. |
+| **Multi-round follow-up automation** | Vague or missing replies automatically generate **Round 2+** follow-up questions; multi-question categories preserve sibling open questions until all are resolved. |
+| **Clarity re-audit (`Re-check clarity`)** | Re-evaluates already-confirmed requirements against strict vagueness rules and queues follow-ups for anything weak. |
+| **Private one-time reply links** | Clients answer without an account via a SHA-256 hashed, 14-day expiring, single-use link (shareable via copy, WhatsApp, or optional email). |
+| **Manual offline reply logging** | Owners can record answers received via email, WhatsApp, or phone calls directly inside the Client replies tab. |
+| **Inline requirement editing** | Owners can refine any requirement text/status directly in Evidence review, keeping brief, questions, and readiness in sync. |
+| **5-phase Project Plan generator** | Produces a grounded execution roadmap with open blockers, checkable tasks, progress bar, deliverables sync, risks & mitigations, staleness warnings, Copy Markdown, and `.md` export. |
+| **Plan blocker → Question auto-sync** | Every open blocker surfaced during plan generation is automatically deduplicated, saved, and pushed into **Clarification questions** (respecting the 20-question DB limit). |
+| **Branded preloader** | Fast full-screen preloader on workspace load/refresh; automatically skipped on `/reply/[token]` so clients land straight on their questions. |
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A["Paste client request"] --> B["AI extracts requirements"]
-    B --> C["Server validates evidence"]
-    C --> D["Review & edit brief"]
-    D --> E["Approve clarification questions"]
-    E --> F["Client submits private reply"]
-    F --> G["Review suggested changes"]
-    G --> D
+    A["Sign up / Sign in"] --> B["Paste client request"]
+    B --> C["AI extracts & verifies quotes"]
+    C --> D["Generate Plan & auto-sync blockers"]
+    D --> E["Approve & send reply link"]
+    E --> F["Client submits one-time reply"]
+    F --> G{"Concrete answer?"}
+    G -- "Yes" --> H["Confirm requirement & boost readiness %"]
+    G -- "Vague / Missing" --> I["Mark unclear/missing & queue Round N+1"]
+    I --> E
+    H --> D
 
     classDef primary fill:#6366f1,stroke:#4f46e5,color:#fff
     classDef review fill:#ede9fe,stroke:#6366f1,color:#1b183a
     classDef confirmed fill:#d1fae5,stroke:#10b981,color:#064e3b
     class A,B primary
-    class C,D,E review
-    class F,G confirmed
+    class C,D,E,G,I review
+    class F,H confirmed
 ```
 
-1. **Capture** — Paste the client's email, message or initial project request. The original text is preserved as evidence.
-2. **Analyze** — GPT-OSS extracts requirements across a consistent checklist of six project dimensions.
-3. **Verify** — The application checks quoted phrases against the original source and rejects fabricated evidence.
-4. **Clarify** — Review the readiness score, edit the brief, and approve the questions that should go back to the client.
-5. **Collect** — Share an expiring reply link using email or WhatsApp. The client can answer without signing in.
-6. **Align** — Review the answers as proposed changes and manually incorporate accepted information into the brief.
+The readiness indicator is intentionally transparent:
 
-## Example: from a vague request to a review
+`Readiness = confirmed checklist areas ÷ 6 × 100`
 
-> We need a modern website for our boutique coffee brand. It should have a homepage, a menu page and a contact form. We want it done quickly. We will provide our logo but the other content isn't ready.
-
-A BriefReady review can surface the following distinctions:
-
-| Requirement | Classification | Evidence / next action |
-| :--- | :--- | :--- |
-| Homepage, menu page, contact form | Confirmed | The client explicitly named the features. |
-| Delivery timeline | Unclear | “We want it done quickly.” Ask for a specific delivery date. |
-| Content ownership | Unclear | Clarify who supplies the remaining copy and images. |
-| Final acceptance criteria | Missing | Ask what measurable conditions determine completion. |
-
-The readiness indicator is deliberately simple:
-
-`Readiness = confirmed checklist areas ÷ total checklist areas × 100`
-
-The six areas are **deliverables, features, content and assets, timeline, responsibilities, and definition of done**. Readiness measures evidence coverage, not delivery risk or a guarantee of quality.
+Readiness measures verified evidence coverage across the six checklist areas — never an opaque AI guess.
 
 ## Architecture
 
-BriefReady uses a single full-stack Next.js application with a server-side AI integration and Supabase-backed persistence. This minimizes deployment complexity and supports a free-tier MVP.
+BriefReady is a single full-stack **Next.js App Router** application with server-side AI routes, deterministic verification guardrails, and **Supabase PostgreSQL** persistence.
 
 ```mermaid
 flowchart TB
-    Owner["Freelancer / project owner"]
-    Client["Client"]
-    Owner --> UI["Next.js workspace"]
-    Client --> Reply["Private reply page"]
-    UI --> API["Next.js server API"]
+    Owner["Project owner (authenticated)"]
+    Client["Client (no account needed)"]
+    Owner --> UI["Next.js workspace + PlanView"]
+    Client --> Reply["/reply/[token] page"]
+    UI --> Auth["Supabase Auth (Sign in / Sign up)"]
+    UI --> API["Next.js API routes"]
     Reply --> API
-    UI --> Auth["Supabase Auth"]
-    API --> AI["Groq · GPT-OSS 20B"]
-    AI --> Verify["Structured output + quote verification"]
-    Verify --> UI
-    API --> DB[("Supabase PostgreSQL")]
+    API --> Engine["Deterministic engine (lib/engine.mjs)"]
+    API --> AI["Groq · openai/gpt-oss-20b"]
+    API --> DB[("Supabase PostgreSQL (RLS + private RPCs)")]
     UI --> DB
     API --> Email["Optional Resend email"]
 
     classDef core fill:#6366f1,stroke:#4f46e5,color:#fff
     classDef storage fill:#d1fae5,stroke:#10b981,color:#064e3b
-    class UI,Reply,API,Verify core
+    class UI,Reply,API,Engine core
     class DB,Auth storage
 ```
 
@@ -111,47 +97,39 @@ flowchart TB
 
 | Layer | Technology | Responsibility |
 | :--- | :--- | :--- |
-| Application | Next.js App Router, React, TypeScript | Responsive dashboard, client reply page, server routes |
-| AI inference | Groq · GPT-OSS 20B | Structured requirement extraction |
-| Evidence engine | JavaScript | Quote matching, classification validation, checklist and scoring |
-| Database | PostgreSQL via Supabase | Projects, questions, replies and quota tracking |
-| Authentication | Supabase Auth | Authenticated project ownership |
-| Email integration | Resend (optional) | Delivery of approved client reply links |
-| Deployment | Vercel | Hosting and automatic Git-based deployments |
-| Quality checks | Node test runner, GitHub Actions, PostgreSQL | Unit, migration, access-control and build verification |
+| Frontend & API | Next.js 16 (App Router, Turbopack), React 19, TypeScript | Workspace dashboard, client reply page, API routes |
+| AI inference | Groq · `openai/gpt-oss-20b` | Structured requirement extraction, reply evaluation, grounded plan generation |
+| Deterministic engine | JavaScript (`lib/engine.mjs`) | Quote verification, strict vagueness checks, blocker-to-question sync, in-place brief updates, readiness %, fallback planning |
+| Database & Auth | Supabase (PostgreSQL + Auth + RLS) | Owner-scoped projects, reply links, rate limits, email/password sign-in & sign-up |
+| Email (optional) | Resend | Delivering approved client reply links |
+| Hosting & CI | Vercel + GitHub Actions | Deployment, unit tests, PostgreSQL 17 migration/RLS checks, production build |
 
 ### API endpoints
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
-| POST | `/api/analyze` | Analyze an authenticated client's request and verify extracted evidence. |
-| POST | `/api/share` | Create a private reply link after the project owner approves questions. |
-| GET | `/api/reply/[token]` | Load only the questions associated with a valid reply token. |
-| POST | `/api/reply/[token]` | Submit answers and atomically consume the one-use token. |
-
-Project drafts and editable briefs are persisted through Supabase's authenticated Data API under row-level security.
+| `POST` | `/api/analyze` | Extract requirements from the original request with strict JSON schema and server-side quote verification. |
+| `POST` | `/api/evaluate-reply` | Evaluate a client reply (`confirmed` / `unclear` / `missing`) with deterministic guardrails preventing vague over-confirmation; falls back cleanly to rules engine when AI is unconfigured/429. |
+| `POST` | `/api/plan` | Generate a 5-phase execution plan and `suggestedQuestions` grounded in current requirements; falls back cleanly to deterministic `generateProjectPlan`. |
+| `POST` | `/api/share` | Create a 14-day, single-use private reply link (SHA-256 hashed at rest) after human approval. |
+| `GET` | `/api/reply/[token]` | Load questions for a valid, unused, unexpired token. |
+| `POST` | `/api/reply/[token]` | Validate and atomically submit client answers while consuming the token. |
 
 ## Security & reliability
 
-- **Owner-scoped access:** row-level security restricts projects and associated replies to their authenticated owner.
-- **Immutable source requests:** the stored original client request cannot be overwritten during normal project edits.
-- **Private reply links:** random tokens are hashed at rest, expire after 14 days, and accept a single submission.
-- **Server-side credentials:** model and email API keys never enter the browser bundle or source repository.
-- **Controlled database functions:** privileged reply handling and analysis quota functions reside in a private database schema.
-- **Conflict-aware saves:** version checks prevent an outdated edit from silently overwriting a newer project version.
-- **Failure handling:** a failed AI request preserves the original draft; failed email delivery leaves a copyable reply link.
-- **Human approval:** the AI has no tools for sending messages, and questions must be explicitly approved.
-
-> Quote matching establishes that a phrase appears in the source. It does not independently prove that an AI interpretation is semantically accurate. BriefReady retains human review for that reason.
+- **Owner-scoped RLS:** `br_projects` and `br_reply_links` restrict access to `owner_id = auth.uid()`.
+- **Immutable source text:** A PostgreSQL trigger (`br_protect_original`) blocks modification of the original client request and enforces optimistic version locking (`version = old.version + 1`).
+- **One-use expiring reply links:** Tokens are 32 random bytes, stored only as SHA-256 hashes, expire after 14 days, and are consumed atomically via `briefready_private.br_submit_reply`.
+- **Server-side keys only:** Groq and Resend keys never reach the browser bundle. No paid model fallback is configured.
+- **Conservative AI guardrails:** Every quote is checked against source text; reply evaluation takes the stricter of AI and deterministic rules; all AI endpoints gracefully degrade to local deterministic logic on outage or rate limit.
 
 ## Getting started
 
 ### Prerequisites
 
-- Node.js 22 or later
-- npm
-- A Supabase project for connected mode
-- A Groq API key from an eligible free plan for hosted AI inference (optional for local rules preview)
+- Node.js 22 or later and npm
+- A Supabase project (for connected Auth + PostgreSQL mode)
+- Optional: a Groq free-tier API key for hosted AI inference
 
 ### 1. Clone and install
 
@@ -163,48 +141,36 @@ npm install
 
 ### 2. Configure environment variables
 
-Copy `.env.example` to `.env.local`.
-
-```bash
-cp .env.example .env.local
-```
-
-On Windows PowerShell:
-
-```powershell
-Copy-Item .env.example .env.local
-```
+Copy `.env.example` to `.env.local` (PowerShell: `Copy-Item .env.example .env.local`):
 
 | Variable | Purpose |
 | :--- | :--- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase publishable or legacy anon key; **never** a service-role key |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase publishable/anon key (**never** a service-role key) |
 | `GROQ_API_KEY` | Server-side Groq API key |
-| `GROQ_FREE_TIER_CONFIRMED` | Set to `true` only after verifying that Groq is on the free plan with no paid billing |
-| `APP_ORIGIN` | Trusted application URL, e.g. `http://localhost:3000` |
+| `GROQ_FREE_TIER_CONFIRMED` | Set to `true` only after verifying Groq is on the free plan with no paid billing |
+| `APP_ORIGIN` | Exact public origin used to construct client reply URLs (e.g., `http://localhost:3000` or your Vercel URL) |
 | `RESEND_API_KEY` | Optional server-side email API key |
 | `RESEND_FROM_EMAIL` | Optional verified sender address |
-| `NEXT_PUBLIC_CAL_URL` | Optional Cal.com scheduling link |
+| `NEXT_PUBLIC_CAL_URL` | Optional Cal.com booking link |
 
-Never commit `.env.local`. Leave the Groq confirmation flag disabled until its account plan is verified.
+Never commit `.env.local`.
 
 ### 3. Set up the database
 
-For connected mode, run [the BriefReady migration](supabase/migrations/001_briefready.sql) in an authorized Supabase project. Prefer a dedicated project for a new installation.
+1. Run [supabase/migrations/001_briefready.sql](supabase/migrations/001_briefready.sql) in the Supabase SQL Editor.
+2. *(Optional, recommended for evaluation/demo testing)* Run [supabase/migrations/002_increase_rate_limit.sql](supabase/migrations/002_increase_rate_limit.sql) to raise the per-user daily AI analysis limit from `20` to `60`.
+3. In **Supabase Dashboard → Authentication → Providers → Email**, make sure **Enable Email provider** is ON (so visitors can use **Sign up** and **Sign in**). For instant onboarding during testing, you can disable **Confirm email**; otherwise new users confirm via email before signing in.
 
-The migration creates the BriefReady-specific tables, policies, indexes and reply functions. It does not need a service-role key in the application. Configure an approved Supabase Auth user for the hosted workspace; self-registration is intentionally disabled in the current UI.
-
-### 4. Run the application
+### 4. Run locally
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000). Without `.env.local`, development mode runs a clearly labelled browser-local rules preview.
 
-Without Supabase configuration, development mode provides a clearly labelled browser-local rules preview. Connected mode enables persisted projects, authentication and private client replies; adding Groq enables actual AI inference.
-
-### 5. Verify the build
+## Testing
 
 ```bash
 npm test
@@ -212,7 +178,23 @@ npm run typecheck
 npm run build
 ```
 
-GitHub Actions also applies the migration to a disposable PostgreSQL instance and checks owner isolation, invalid and expired tokens, answer validation, and one-use submissions. The SQL fixtures in `tests/` are for isolated test databases only; **do not run those fixtures against production**.
+- **Unit tests (`tests/engine.test.mjs` — 14/14 passing):** Cover fabricated-quote rejection, normalization, vague deadlines, missing categories, reply suggestions, in-place brief updates preserving custom notes, readiness increases on concrete replies, real-world vague replies (`"all standard pages like home n all ... etc"`, `"i will give by tomorrow"`, undefined admin roles, `"no idea"`), Round 2+ follow-ups, multi-question sibling preservation, `reauditPoints`, blocker-to-question sync capped at 20, owner edits, and Markdown plan export.
+- **PostgreSQL CI (`.github/workflows/ci.yml`):** Provisions disposable PostgreSQL 17, applies `001_briefready.sql`, and verifies owner isolation, anon restrictions, expired/invalid tokens, invalid answer keys, and single-use atomic submission (`tests/database-check.sql`). **Never run `tests/*.sql` against production.**
+- **Manual cold-start checklist:** Test in a signed-out incognito window: Sign up → create project with empty/short input (validation check) → analyze sample → generate plan (verify blocker questions sync automatically) → share `/reply/[token]` → submit vague reply & concrete reply → confirm readiness increases only for concrete answers and Round 2 follow-ups are generated → verify reused link is rejected.
+
+## Known limitations & changes from initial scope
+
+- **Plan & review-session persistence:** Projects, requirements, questions, briefs, accepted reply keys, and one-use reply links persist in Supabase PostgreSQL. Generated project plans, task checkmarks, rejected reply flags, and manually logged offline replies are currently stored in browser `localStorage` (they do not yet sync across devices).
+- **Automated E2E browser tests:** Unit and database RLS tests are automated in CI; full browser E2E testing (Playwright) is planned next.
+- **Account model change:** Switched from closed single-account login back to open email/password **Sign in / Sign up** backed by owner-scoped RLS so new users and evaluators can create isolated accounts immediately without credentials being shared.
+- **No paid AI fallback:** Intentionally uses Groq free-tier only, falling back gracefully to the deterministic rules engine if rate limits or outages occur.
+- **Semantic verification boundary:** Verbatim quote checks prove a phrase appears in the source; strict vagueness guardrails reduce over-confirmation, and human review remains final.
+
+## Roadmap (next 3 milestones)
+
+1. **Persist plans & review history in Supabase (`br_plans` + RLS):** Move generated plans, task progress, rejected decisions, and manual offline replies out of `localStorage` so teams get full cross-device continuity and audit history.
+2. **Playwright E2E test suite in CI:** Automate the signed-out cold-start journey (sign up → analyze → share link → client reply → follow-up → plan generation) plus repeated-submit and invalid-input regression checks.
+3. **Semantic entailment & richer multi-round diffs:** Add a lightweight entailment check confirming each quote actually supports its interpreted claim, plus side-by-side diffs across Round 1/2/3 client answers and configurable per-workspace AI quotas.
 
 ## Project structure
 
@@ -220,47 +202,29 @@ GitHub Actions also applies the migration to a disposable PostgreSQL instance an
 BriefReady/
 ├── app/
 │   ├── api/
-│   │   ├── analyze/          # AI extraction and evidence validation
-│   │   ├── share/            # Approved client reply link generation
-│   │   └── reply/[token]/    # Secure question and answer endpoints
+│   │   ├── analyze/          # AI extraction & quote verification
+│   │   ├── evaluate-reply/   # Strict reply evaluation (confirmed/unclear/missing)
+│   │   ├── plan/             # Grounded 5-phase plan + suggestedQuestions
+│   │   ├── share/            # Approved 14-day single-use reply link creation
+│   │   └── reply/[token]/    # Public token-scoped question & submission API
+│   ├── components/
+│   │   ├── PlanView.tsx      # Interactive Project Plan tab & Markdown export
+│   │   └── Preloader.tsx     # Fast branded preloader (skipped on /reply/[token])
 │   ├── reply/[token]/        # Client clarification experience
-│   ├── page.tsx              # Authenticated project workspace
-│   ├── layout.tsx            # Application layout and metadata
+│   ├── page.tsx              # Auth (Sign in / Sign up) & project workspace
+│   ├── layout.tsx            # Root layout & metadata
 │   └── globals.css           # Responsive visual system
 ├── lib/
-│   ├── engine.mjs            # Evidence checks, classification and readiness
-│   ├── supabase.ts           # Database and authentication clients
-│   └── types.ts              # Application data shapes
-├── public/                   # Brand assets
-├── supabase/migrations/      # Database schema and security policies
-├── tests/                    # Engine and PostgreSQL integration tests
-└── .github/workflows/        # Continuous integration
+│   ├── engine.mjs            # Verification, vagueness checks, sync & planner
+│   ├── supabase.ts           # Supabase browser/server clients
+│   └── types.ts              # Shared TypeScript data shapes
+├── public/mark.svg           # Brand mark
+├── supabase/migrations/
+│   ├── 001_briefready.sql    # Core schema, RLS, triggers & private RPCs
+│   └── 002_increase_rate_limit.sql # Optional daily quota bump (20 -> 60)
+├── tests/                    # Engine unit tests & PostgreSQL CI checks
+└── .github/workflows/ci.yml  # CI verification pipeline
 ```
-
-## Free-tier deployment strategy
-
-The hackathon MVP uses Vercel Hobby, Supabase Free, and Groq Free where eligible. Email is optional; approved links can be copied and shared manually. No paid model fallback is configured.
-
-Free quotas, eligibility and service terms can change. If inference reaches its free rate limit, BriefReady keeps the request and allows a labelled rules preview rather than automatically switching to a paid provider. The application still requires an account owner to keep their external service plans free.
-
-## Current status & roadmap
-
-**Implemented and verified in the MVP**
-
-- Responsive project dashboard and authentication
-- Real Groq inference with structured output
-- Evidence matching, requirement classification and readiness calculation
-- Editable briefs and targeted questions
-- Private reply links with expiry and single-use enforcement
-- Owner isolation and migration tests in PostgreSQL CI
-- Vercel production deployment
-
-**Next improvements**
-
-- Stronger semantic entailment checks so a real quote cannot support an unrelated inferred claim.
-- More robust change and contradiction detection across multiple reply rounds.
-- Persistent review decisions and a more detailed brief revision history.
-- Additional evaluation examples, authenticated end-to-end tests and optional email delivery verification.
 
 ---
 
@@ -268,6 +232,6 @@ Free quotas, eligibility and service terms can change. If inference reaches its 
 
 **BriefReady — because clarity should come before code.**
 
-[Explore the application](https://briefready-tau-eight.vercel.app)
+[Explore the live app](https://briefready-tau-eight.vercel.app)
 
 </div>
