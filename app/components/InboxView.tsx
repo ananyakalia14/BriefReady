@@ -10,7 +10,7 @@ import {
   Plus,
   RefreshCw,
   Send,
-  Sparkles,
+  FileSearch2,
   UserPlus,
   X,
 } from "lucide-react";
@@ -649,7 +649,7 @@ export default function InboxView({
                     style={{ marginLeft: "auto", padding: "7px 14px", fontSize: 12 }}
                     onClick={() => void moveToProject()}
                   >
-                    <Sparkles size={14} /> {busy ? "Creating…" : "Move to Project & Analyze →"}
+                    <FileSearch2 size={14} /> {busy ? "Creating…" : "Move to Project & Analyze →"}
                   </button>
                 )}
                 <button className="secondary" disabled={busy} onClick={() => void prepareQuestionnaire()}>

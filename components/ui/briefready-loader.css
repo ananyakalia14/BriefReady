@@ -1,0 +1,234 @@
+.br-loader {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse 60% 52% at 50% 46%, rgba(99, 88, 237, 0.28) 0%, rgba(139, 92, 246, 0.1) 36%, transparent 72%),
+    radial-gradient(ellipse 46% 38% at 24% 20%, rgba(192, 132, 252, 0.14) 0%, transparent 62%),
+    radial-gradient(ellipse 48% 42% at 78% 82%, rgba(240, 171, 252, 0.12) 0%, transparent 64%),
+    linear-gradient(155deg, #160c30 0%, #0b0618 52%, #05020c 100%);
+  transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.48s ease, transform 0.48s cubic-bezier(0.22, 1, 0.36, 1), filter 0.48s ease;
+}
+
+.br-loader--fading {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: scale(1.035);
+  filter: blur(8px);
+}
+
+.br-loader__halo {
+  position: absolute;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(139, 92, 246, 0.36) 0%, rgba(99, 88, 237, 0.12) 45%, transparent 74%);
+  filter: blur(36px);
+  pointer-events: none;
+  animation: br-halo-pulse 2.4s ease-in-out infinite alternate;
+}
+
+@keyframes br-halo-pulse {
+  from { transform: scale(0.92); opacity: 0.7; }
+  to { transform: scale(1.14); opacity: 1; }
+}
+
+.br-loader__inner {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  justify-items: center;
+  gap: 20px;
+  padding: 24px;
+}
+
+.br-loader__stage {
+  position: relative;
+  width: clamp(168px, 24vw, 228px);
+  height: clamp(168px, 24vw, 228px);
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 24px 60px rgba(99, 88, 237, 0.48));
+}
+
+.br-loader__svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* Squircle border tracing in softly around the B */
+.br-loader__frame-stroke {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: br-draw-stroke 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.08s forwards;
+}
+
+.br-loader__card-bg {
+  opacity: 0;
+  animation: br-fade-in 0.7s cubic-bezier(0.16, 1, 0.3, 1) 1.12s forwards;
+}
+
+/* The 2 flow lines starting from opposite corners of B and meeting seamlessly */
+.br-loader__b-half {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: br-draw-stroke 1.08s cubic-bezier(0.32, 0, 0.16, 1) 0.12s forwards;
+}
+
+/* Bright origin sparks where the 2 lines begin and fade out after meeting */
+.br-loader__spark {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: br-spark-flash 0.55s cubic-bezier(0.16, 1, 0.3, 1) 1.16s forwards;
+}
+
+@keyframes br-spark-flash {
+  0% { opacity: 0; transform: scale(0.4); }
+  40% { opacity: 1; transform: scale(1.65); }
+  100% { opacity: 0; transform: scale(2.4); }
+}
+
+/* Unified solid B mark locking together right when the 2 flow lines meet */
+.br-loader__b-fill {
+  opacity: 0;
+  transform-origin: center;
+  animation: br-unify-fill 0.6s cubic-bezier(0.16, 1, 0.3, 1) 1.2s forwards;
+}
+
+.br-loader__check-solid {
+  opacity: 0;
+  animation: br-fade-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) 1.3s forwards;
+}
+
+/* Subtle glossy sheen across the completed unified logo */
+.br-loader__sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 22%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.br-loader__sheen::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  background: linear-gradient(
+    115deg,
+    transparent 38%,
+    rgba(255, 255, 255, 0.44) 50%,
+    transparent 62%
+  );
+  transform: translateX(-100%);
+  animation: br-sheen-sweep 0.85s cubic-bezier(0.22, 1, 0.36, 1) 1.4s forwards;
+}
+
+@keyframes br-draw-stroke {
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes br-fade-in {
+  to { opacity: 1; }
+}
+
+@keyframes br-unify-fill {
+  0% { opacity: 0; transform: scale(0.95); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes br-sheen-sweep {
+  0% { transform: translateX(-100%); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateX(100%); opacity: 0; }
+}
+
+/* Wordmark */
+.br-loader__wordmark {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  opacity: 0;
+  transform: translateY(10px);
+  animation: br-word-rise 0.65s cubic-bezier(0.16, 1, 0.3, 1) 1.05s forwards;
+}
+
+@keyframes br-word-rise {
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.br-loader__brand {
+  font-family: Manrope, "DM Sans", sans-serif;
+  font-size: clamp(32px, 4.4vw, 44px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.br-loader__brand span {
+  background: linear-gradient(115deg, #8b7cf6 0%, #c4b5fd 55%, #f0abfc 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.br-loader__tagline {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  color: rgba(216, 180, 254, 0.72);
+}
+
+.br-loader__bar {
+  width: 196px;
+  height: 3px;
+  border-radius: 9999px;
+  background: rgba(233, 213, 255, 0.14);
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.br-loader__bar-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #6358ed 0%, #a78bfa 55%, #f0abfc 100%);
+  transform-origin: left center;
+  animation: br-bar-progress 2.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes br-bar-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .br-loader__halo,
+  .br-loader__frame-stroke,
+  .br-loader__card-bg,
+  .br-loader__b-half,
+  .br-loader__spark,
+  .br-loader__b-fill,
+  .br-loader__check-solid,
+  .br-loader__sheen::after,
+  .br-loader__wordmark,
+  .br-loader__bar-fill {
+    animation: none !important;
+  }
+  .br-loader__card-bg,
+  .br-loader__b-fill,
+  .br-loader__check-solid,
+  .br-loader__wordmark {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .br-loader__bar-fill {
+    transform: scaleX(1) !important;
+  }
+}

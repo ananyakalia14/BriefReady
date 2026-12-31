@@ -1,0 +1,358 @@
+.prisma-hero {
+  height: 100vh;
+  height: 100dvh;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  box-sizing: border-box;
+  font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: #000000;
+}
+
+.prisma-hero__frame {
+  position: relative;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 1rem;
+  background-color: #0a0a0a;
+}
+
+@media (min-width: 768px) {
+  .prisma-hero__frame {
+    border-radius: 2rem;
+  }
+}
+
+.prisma-hero__video {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+}
+
+.prisma-hero__noise {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: 0.7;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+}
+
+.prisma-hero__gradient {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.3) 0%,
+    rgba(0, 0, 0, 0) 50%,
+    rgba(0, 0, 0, 0.6) 100%
+  );
+}
+
+.prisma-hero__nav {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  z-index: 20;
+  transform: translateX(-50%);
+}
+
+.prisma-hero__nav-inner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  border-bottom-left-radius: 1rem;
+  border-bottom-right-radius: 1rem;
+  background-color: #000000;
+  padding: 0.5rem 1rem;
+}
+
+@media (min-width: 640px) {
+  .prisma-hero__nav-inner {
+    gap: 1.5rem;
+  }
+}
+
+@media (min-width: 768px) {
+  .prisma-hero__nav-inner {
+    gap: 3rem;
+    border-bottom-left-radius: 1.5rem;
+    border-bottom-right-radius: 1.5rem;
+    padding: 0.5rem 2rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .prisma-hero__nav-inner {
+    gap: 3.5rem;
+  }
+}
+
+.prisma-hero__nav-link {
+  font-size: 10px;
+  line-height: 1.4;
+  color: rgba(225, 224, 204, 0.8);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+
+.prisma-hero__nav-link:hover {
+  color: #E1E0CC;
+}
+
+@media (min-width: 640px) {
+  .prisma-hero__nav-link {
+    font-size: 0.75rem;
+  }
+}
+
+@media (min-width: 768px) {
+  .prisma-hero__nav-link {
+    font-size: 0.875rem;
+  }
+}
+
+.prisma-hero__content {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 0 1rem 1.25rem;
+}
+
+@media (min-width: 640px) {
+  .prisma-hero__content {
+    padding: 0 1.5rem 1.5rem;
+  }
+}
+
+@media (min-width: 768px) {
+  .prisma-hero__content {
+    padding: 0 2.5rem 2rem;
+  }
+}
+
+.prisma-hero__grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: flex-end;
+  gap: 1rem;
+}
+
+.prisma-hero__title-col {
+  grid-column: span 12 / span 12;
+}
+
+@media (min-width: 1024px) {
+  .prisma-hero__title-col {
+    grid-column: span 8 / span 8;
+  }
+}
+
+.prisma-hero__nav-logo {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+@media (min-width: 768px) {
+  .prisma-hero__nav-logo {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+.prisma-hero__brand-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+  padding: 0.3rem 0.7rem 0.3rem 0.35rem;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(225, 224, 204, 0.18);
+  color: rgba(225, 224, 204, 0.9);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
+.prisma-hero__brand-mark {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: block;
+}
+
+.prisma-hero__title {
+  margin: 0;
+  font-family: Manrope, "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.055em;
+  color: #ffffff;
+  font-size: 16.5vw;
+  white-space: nowrap;
+}
+
+@media (min-width: 640px) {
+  .prisma-hero__title {
+    font-size: 15.5vw;
+  }
+}
+
+@media (min-width: 768px) {
+  .prisma-hero__title {
+    font-size: 14vw;
+  }
+}
+
+@media (min-width: 1024px) {
+  .prisma-hero__title {
+    font-size: 11.2vw;
+  }
+}
+
+@media (min-width: 1280px) {
+  .prisma-hero__title {
+    font-size: 11vw;
+  }
+}
+
+@media (min-width: 1536px) {
+  .prisma-hero__title {
+    font-size: 11.5vw;
+  }
+}
+
+.prisma-hero__words {
+  display: inline-flex;
+  flex-wrap: wrap;
+}
+
+.prisma-hero__words--center {
+  justify-content: center;
+}
+
+.prisma-hero__words--left {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+}
+
+.prisma-hero__brand-brief {
+  color: #ffffff;
+}
+
+.prisma-hero__brand-ready {
+  color: #6358ed;
+  text-shadow: 0 4px 28px rgba(0, 0, 0, 0.45);
+}
+
+.prisma-hero__word {
+  display: inline-block;
+  position: relative;
+}
+
+.prisma-hero__asterisk {
+  position: absolute;
+  top: 0.12em;
+  right: -0.32em;
+  font-size: 0.34em;
+}
+
+.prisma-hero__copy-col {
+  grid-column: span 12 / span 12;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding-bottom: 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  .prisma-hero__copy-col {
+    grid-column: span 4 / span 4;
+    padding-bottom: 2.5rem;
+  }
+}
+
+.prisma-hero__desc {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: rgba(225, 224, 204, 0.7);
+}
+
+@media (min-width: 640px) {
+  .prisma-hero__desc {
+    font-size: 0.875rem;
+  }
+}
+
+@media (min-width: 768px) {
+  .prisma-hero__desc {
+    font-size: 1rem;
+  }
+}
+
+.prisma-hero__cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: flex-start;
+  border-radius: 9999px;
+  border: 0;
+  background-color: #E1E0CC;
+  padding: 0.25rem 0.25rem 0.25rem 1.25rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: #000000;
+  cursor: pointer;
+  transition: gap 0.2s ease, opacity 0.2s ease;
+}
+
+.prisma-hero__cta:hover {
+  gap: 0.75rem;
+}
+
+@media (min-width: 640px) {
+  .prisma-hero__cta {
+    font-size: 1rem;
+  }
+}
+
+.prisma-hero__cta-icon {
+  display: flex;
+  height: 2.25rem;
+  width: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background-color: #000000;
+  transition: transform 0.2s ease;
+}
+
+.prisma-hero__cta:hover .prisma-hero__cta-icon {
+  transform: scale(1.1);
+}
+
+@media (min-width: 640px) {
+  .prisma-hero__cta-icon {
+    height: 2.5rem;
+    width: 2.5rem;
+  }
+}
+
+.prisma-hero__cta-arrow {
+  height: 1rem;
+  width: 1rem;
+  color: #E1E0CC;
+}

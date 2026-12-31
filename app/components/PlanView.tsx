@@ -10,7 +10,7 @@ import {
   Download,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
+  ListTodo,
   UserCheck,
   ArrowRight,
 } from "lucide-react";
@@ -85,7 +85,7 @@ export default function PlanView({
         </div>
         <div className="actions" style={{ justifyContent: "center" }}>
           <button className="primary" disabled={busy} onClick={() => onGenerate(false)}>
-            <Sparkles size={17} /> {busy ? "Generating plan…" : "Generate project plan"}
+            <ListTodo size={17} /> {busy ? "Generating plan…" : "Generate project plan"}
           </button>
           {score < 100 && (
             <button className="secondary" onClick={onGoToQuestions}>
