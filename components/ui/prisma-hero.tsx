@@ -140,7 +140,7 @@ const PrismaHero = ({ onGetStarted }: PrismaHeroProps) => {
                 transition={{ duration: 0.8, delay: 0.7, ease: [0.16, 1, 0.3, 1] }}
                 className="prisma-hero__cta"
               >
-                Login
+                Get started
                 <span className="prisma-hero__cta-icon">
                   <ArrowRight className="prisma-hero__cta-arrow" />
                 </span>

@@ -375,32 +375,6 @@ export function VesperGlassAuth({
                 {notice.text}
               </p>
             )}
-            {mode !== "reset" && (
-              <>
-                <div className="vg-divider">
-                  <span>or continue with</span>
-                </div>
-                <div className="vg-socials">
-                  {(["google", "apple"] as const).map((provider) => {
-                    const name = provider === "google" ? "Google" : "Apple";
-                    return (
-                      <button
-                        key={provider}
-                        type="button"
-                        className="vg-social"
-                        aria-label={`Continue with ${name}`}
-                        disabled={!!busy}
-                        aria-busy={busy === provider}
-                        onClick={() => social(provider)}
-                      >
-                        <ProviderMark provider={provider} />
-                        <span>{busy === provider ? "Connecting…" : name}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
             <p className="vg-switch">
               {text.footer}{" "}
               <button
