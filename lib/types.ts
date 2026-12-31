@@ -109,3 +109,100 @@ export type ProjectPlan = {
   deliverables: PlanDeliverable[];
   risks: PlanRisk[];
 };
+
+export type EmailConnectionStatus = "connected" | "needs_reauth" | "disconnected";
+
+export type EmailAccount = {
+  id: string;
+  owner_id: string;
+  provider: "gmail";
+  email_address: string;
+  connection_status: EmailConnectionStatus;
+  last_synced_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ClientRecord = {
+  id: string;
+  owner_id: string;
+  name: string;
+  email: string;
+  created_at: string;
+};
+
+export type ConversationStatus =
+  | "new_inquiry"
+  | "questionnaire_prepared"
+  | "awaiting_approval"
+  | "questionnaire_sent"
+  | "awaiting_client_reply"
+  | "client_replied"
+  | "in_progress"
+  | "completed"
+  | "archived";
+
+export type ConversationRecord = {
+  id: string;
+  owner_id: string;
+  client_id: string;
+  project_id: string | null;
+  subject: string;
+  inbound_alias_token: string;
+  status: ConversationStatus;
+  last_message_at: string;
+  created_at: string;
+};
+
+export type MessageDirection = "inbound" | "outbound";
+export type MessageDeliveryStatus =
+  | "pending"
+  | "queued"
+  | "sent"
+  | "received"
+  | "failed"
+  | "retryable_failed";
+
+export type MessageRecord = {
+  id: string;
+  conversation_id: string;
+  owner_id: string;
+  direction: MessageDirection;
+  sender_email: string;
+  recipient_email: string;
+  subject: string;
+  body_text: string;
+  body_html: string | null;
+  provider_message_id: string | null;
+  idempotency_key: string | null;
+  in_reply_to: string | null;
+  references_header: string | null;
+  delivery_status: MessageDeliveryStatus;
+  created_at: string;
+};
+
+export type AutomationSettings = {
+  owner_id: string;
+  auto_generate_questionnaire: boolean;
+  auto_send_enabled: boolean;
+  require_approval: boolean;
+  default_template:
+    | "new_project"
+    | "presentation_modification"
+    | "website_change"
+    | "scope_clarification"
+    | "content_revision";
+  response_delay_minutes: number;
+  updated_at: string;
+};
+
+export type AutomationEvent = {
+  id: string;
+  owner_id: string;
+  conversation_id: string | null;
+  event_type: string;
+  event_status: "info" | "ok" | "skipped" | "warning" | "error";
+  error_message: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+};

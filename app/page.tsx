@@ -14,6 +14,8 @@ import {
  syncPlanBlockersToQuestions,reauditPoints
 } from "../lib/engine.mjs";
 import PlanView from "./components/PlanView";
+import EmailSettings from "./components/EmailSettings";
+import InboxView from "./components/InboxView";
 
 const demoKey="briefready-demo-v1";
 const planStorageKey=(id:string)=>`briefready-plan-${id}`;
@@ -60,7 +62,7 @@ export default function Home(){
  const [projects,setProjects]=useState<Project[]>([]);
  const [project,setProject]=useState<Project|null>(null);
  const [form,setForm]=useState(initial);
- const [view,setView]=useState<"home"|"new"|"review"|"settings">("home");
+ const [view,setView]=useState<"home"|"new"|"review"|"inbox"|"settings">("home");
  const [tab,setTab]=useState("review");
  const [busy,setBusy]=useState(false);
  const [notice,setNotice]=useState("");
@@ -88,6 +90,37 @@ export default function Home(){
   const {data}=browserDb.auth.onAuthStateChange((_event,s)=>setSession(s));
   return ()=>data.subscription.unsubscribe();
  },[]);
+
+ // Handle return from Google OAuth callback (?gmail=pending|cancelled|failed|...)
+ useEffect(()=>{
+  if(!token||typeof window==="undefined")return;
+  const url=new URL(window.location.href);
+  const gmailStatus=url.searchParams.get("gmail");
+  if(!gmailStatus)return;
+  url.searchParams.delete("gmail");
+  window.history.replaceState({},"",url.pathname+url.search+url.hash);
+  if(gmailStatus==="pending"){
+   setView("settings");
+   fetch("/api/integrations/gmail/finalize",{
+    method:"POST",
+    credentials:"same-origin",
+    headers:{Authorization:"Bearer "+token}
+   }).then(async r=>{
+    const j=await r.json();
+    if(!r.ok)throw new Error(j.error||"Could not finish Gmail connection.");
+    setNotice("Gmail connected successfully!");
+   }).catch(e=>setError(e instanceof Error?e.message:"Gmail connection failed."));
+  }else if(gmailStatus==="cancelled"){
+   setView("settings");
+   setError("Gmail connection was cancelled.");
+  }else if(gmailStatus==="no_refresh_token"){
+   setView("settings");
+   setError("Google did not return a refresh token. Remove BriefReady access in your Google Account and reconnect.");
+  }else{
+   setView("settings");
+   setError("Gmail connection could not be completed. Please retry.");
+  }
+ },[token]);
 
  useEffect(()=>{
   if(session&&browserDb){
@@ -634,6 +667,7 @@ export default function Home(){
    <div className="navlabel">WORKSPACE</div>
    <button className={view==="home"?"nav active":"nav"} onClick={()=>{setView("home");setMobile(false)}}><LayoutDashboard size={18}/> Overview</button>
    <button className={view==="review"?"nav active":"nav"} onClick={()=>{if(project){setView("review");setMobile(false)}else setView("home")}}><FolderOpen size={18}/> My projects <span>{projects.length}</span></button>
+   <button className={view==="inbox"?"nav active":"nav"} onClick={()=>{setView("inbox");setMobile(false)}}><Mail size={18}/> Inbox</button>
    <button className={view==="settings"?"nav active":"nav"} onClick={()=>{setView("settings");setMobile(false)}}><Settings size={18}/> Settings</button>
    <div className="sidebottom">
     <div className="safe"><ShieldCheck size={21}/><div><b>Evidence first</b><small>Every confirmed point needs a verified quote.</small></div></div>
@@ -648,7 +682,7 @@ export default function Home(){
   <main>
    <header className="top">
     <button className="iconbtn mobileonly" aria-label="Open menu" onClick={()=>setMobile(!mobile)}>{mobile?<X/>:<Menu/>}</button>
-    <div className="crumb">Workspace <ChevronRight size={15}/> <b>{view==="home"?"Overview":view==="new"?"New project":view==="settings"?"Settings":project?.title}</b></div>
+    <div className="crumb">Workspace <ChevronRight size={15}/> <b>{view==="home"?"Overview":view==="new"?"New project":view==="inbox"?"Inbox":view==="settings"?"Settings":project?.title}</b></div>
    </header>
 
    <div className="content">
@@ -999,6 +1033,16 @@ export default function Home(){
      )}
     </>}
 
+    {view==="inbox"&&(
+     <InboxView
+      token={token}
+      projects={projects}
+      onNotice={setNotice}
+      onError={setError}
+      onGoSettings={()=>setView("settings")}
+     />
+    )}
+
     {view==="settings"&&<>
      <div className="heading"><div><h1>Workspace settings</h1><p>Control integrations and review your privacy status.</p></div></div>
      <section className="panel">
@@ -1007,6 +1051,7 @@ export default function Home(){
       <div className="settingrow"><div><b>Cloud model</b><p>Configure a separate Groq Free plan API key on the server. Powers requirement extraction, reply evaluation, and plan generation with automatic deterministic fallback.</p></div></div>
       <div className="settingrow"><div><b>Booking</b><p>{process.env.NEXT_PUBLIC_CAL_URL?"Your meeting link is available.":"Set an optional Cal.com link in the deployment environment."}</p></div>{process.env.NEXT_PUBLIC_CAL_URL&&<a href={process.env.NEXT_PUBLIC_CAL_URL} target="_blank" rel="noreferrer">Open link</a>}</div>
      </section>
+     <EmailSettings token={token} onNotice={setNotice} onError={setError}/>
     </>}
    </div>
   </main>

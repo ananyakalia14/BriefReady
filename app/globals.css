@@ -95,3 +95,28 @@
 .auth-tabs button.active{background:#fff;color:var(--ink);box-shadow:0 2px 8px #251f5514}
 .auth-foot{display:flex;align-items:center;gap:6px;margin-top:16px;line-height:1.45}
 .auth-foot svg{color:#6358ed;flex-shrink:0}
+.select-input{display:block;width:100%;border:1px solid #dfddea;background:#fff;padding:10px 12px;border-radius:8px;margin-top:7px;color:var(--ink);font:inherit}
+.select-compact{width:auto;margin-top:0;padding:7px 10px;font-size:12px}
+.inbox-wrap{display:grid;gap:16px}
+.inbox-filters{display:flex;gap:8px;flex-wrap:wrap}
+.inbox-grid{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
+.inbox-list{display:grid;gap:8px;max-height:70vh;overflow:auto}
+.inbox-item{text-align:left;background:#fafafe;border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:4px;color:var(--ink)}
+.inbox-item:hover{border-color:#a9a2f3}
+.inbox-item.active{background:#f1eeff;border-color:#6358ed}
+.inbox-item b{font-size:13px;overflow-wrap:anywhere}
+.inbox-detail{display:grid;gap:14px}
+.inbox-detail__head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.alias-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;background:#f6f4ff;border:1px solid #e1dcfa;border-radius:9px}
+.alias-bar code{font-size:12px;color:#4a3ea8;background:#fff;padding:2px 6px;border-radius:5px}
+.alias-bar .secondary{margin-left:auto;padding:7px 12px;font-size:12px}
+.thread-list{display:grid;gap:10px;max-height:380px;overflow:auto;padding-right:4px}
+.msg-card{padding:12px 14px;border:1px solid var(--line);border-radius:10px;display:grid;gap:6px}
+.msg-inbound{background:#fff}
+.msg-outbound{background:#f4f2ff;border-color:#d8d2fb}
+.msg-body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:var(--ink);line-height:1.55}
+.reply-composer textarea{margin-top:0}
+.events-log{border-top:1px solid var(--line);padding-top:12px;display:grid;gap:6px}
+.events-log h4{margin:0 0 4px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.event-row{display:flex;justify-content:space-between;gap:10px;padding:6px 8px;background:#f8f7fc;border-radius:6px}
+@media(max-width:900px){.inbox-grid{grid-template-columns:1fr}.inbox-list{max-height:260px}}

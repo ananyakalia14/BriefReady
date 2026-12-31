@@ -28,5 +28,12 @@ jobs:
         run: |
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/database-setup.sql
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/001_briefready.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/002_increase_rate_limit.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/003_multi_user_email.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/004_inbound_routing.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f supabase/migrations/005_gmail_oauth.sql
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/database-check.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/email-isolation.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/email-inbound.sql
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -f tests/email-gmail.sql
       - run: npm run build
