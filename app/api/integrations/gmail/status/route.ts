@@ -28,6 +28,7 @@ export async function GET(req: NextRequest) {
       configured: env.configured,
       account: data || null,
       inboundDomainConfigured: Boolean(process.env.RESEND_INBOUND_DOMAIN),
+      inboundDomain: process.env.RESEND_INBOUND_DOMAIN || null,
       webhookConfigured: Boolean(process.env.RESEND_WEBHOOK_SECRET),
     },
     { headers }

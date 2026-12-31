@@ -156,8 +156,8 @@ export default function EmailSettings({
           <div>
             <h2>Email integration (Gmail OAuth)</h2>
             <p className="muted small">
-              Connect your own Gmail account to send emails using the minimal <code>gmail.send</code> scope.
-              No Gmail passwords are ever stored.
+              Connect your own Gmail account to send emails and sync your inbox using{" "}
+              <code>gmail.send</code> and <code>gmail.readonly</code>. No Gmail passwords are ever stored.
             </p>
           </div>
           <button className="secondary" disabled={loading || busy} onClick={() => void loadAll()}>
@@ -226,8 +226,8 @@ export default function EmailSettings({
               <AlertTriangle size={16} />
               <span>
                 <b>Google Testing-mode note (₹0 / no verified domain):</b> External OAuth refresh tokens for{" "}
-                <code>gmail.send</code> expire after <b>7 days</b>. When expired, BriefReady flags{" "}
-                <b>Reauthorization required</b> and prompts you to reconnect.
+                <code>gmail.send</code> / <code>gmail.readonly</code> expire after <b>7 days</b> (up to 100 test users).
+                If you connected Gmail before inbox sync was added, click <b>Disconnect → Connect Gmail</b> once to grant inbox read permission.
               </span>
             </div>
 

@@ -1,5 +1,6 @@
 export const GMAIL_SCOPES = [
   "https://www.googleapis.com/auth/gmail.send",
+  "https://www.googleapis.com/auth/gmail.readonly",
   "openid",
   "email",
 ].join(" ");
@@ -249,4 +250,177 @@ export function buildManualGmailComposeUrl(params: {
   url.searchParams.set("su", params.subject);
   url.searchParams.set("body", params.body);
   return url.toString();
+}
+
+export type ParsedGmailMessage = {
+  id: string;
+  threadId: string;
+  fromRaw: string;
+  toRaw: string;
+  subject: string;
+  bodyText: string;
+  messageId: string | null;
+  inReplyTo: string | null;
+  references: string | null;
+  dateIso: string;
+};
+
+type GmailPayloadPart = {
+  mimeType?: string;
+  body?: { data?: string };
+  headers?: Array<{ name?: string; value?: string }>;
+  parts?: GmailPayloadPart[];
+};
+
+function getGmailHeader(
+  headers: Array<{ name?: string; value?: string }> | undefined,
+  name: string
+): string {
+  if (!Array.isArray(headers)) return "";
+  const target = name.toLowerCase();
+  const match = headers.find((h) => String(h?.name || "").toLowerCase() === target);
+  return match?.value ? String(match.value).trim() : "";
+}
+
+function decodeBase64UrlUtf8(data?: string): string {
+  if (!data) return "";
+  try {
+    return Buffer.from(data, "base64url").toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
+function stripHtmlTags(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/p>/gi, "\n\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function extractBodyFromPart(part: GmailPayloadPart | undefined): { plain: string; html: string } {
+  if (!part) return { plain: "", html: "" };
+  const mime = String(part.mimeType || "").toLowerCase();
+  if (mime === "text/plain" && part.body?.data) {
+    return { plain: decodeBase64UrlUtf8(part.body.data), html: "" };
+  }
+  if (mime === "text/html" && part.body?.data) {
+    return { plain: "", html: decodeBase64UrlUtf8(part.body.data) };
+  }
+  if (Array.isArray(part.parts)) {
+    let plain = "";
+    let html = "";
+    for (const child of part.parts) {
+      const res = extractBodyFromPart(child);
+      if (!plain && res.plain) plain = res.plain;
+      if (!html && res.html) html = res.html;
+      if (plain) break;
+    }
+    return { plain, html };
+  }
+  if (part.body?.data) {
+    return { plain: decodeBase64UrlUtf8(part.body.data), html: "" };
+  }
+  return { plain: "", html: "" };
+}
+
+export function parseGmailMessage(raw: {
+  id?: string;
+  threadId?: string;
+  internalDate?: string;
+  snippet?: string;
+  payload?: GmailPayloadPart;
+}): ParsedGmailMessage {
+  const hdrs = raw?.payload?.headers;
+  const { plain, html } = extractBodyFromPart(raw?.payload);
+  const bodyText = (plain || (html ? stripHtmlTags(html) : "") || String(raw?.snippet || "")).trim();
+  const dateHeader = getGmailHeader(hdrs, "Date");
+  let dateIso = new Date().toISOString();
+  if (raw?.internalDate && /^\d+$/.test(raw.internalDate)) {
+    dateIso = new Date(Number(raw.internalDate)).toISOString();
+  } else if (dateHeader) {
+    const parsed = Date.parse(dateHeader);
+    if (!Number.isNaN(parsed)) dateIso = new Date(parsed).toISOString();
+  }
+  return {
+    id: String(raw?.id || ""),
+    threadId: String(raw?.threadId || ""),
+    fromRaw: getGmailHeader(hdrs, "From"),
+    toRaw: getGmailHeader(hdrs, "To"),
+    subject: getGmailHeader(hdrs, "Subject") || "(No subject)",
+    bodyText: bodyText.slice(0, 100000),
+    messageId: getGmailHeader(hdrs, "Message-ID") || null,
+    inReplyTo: getGmailHeader(hdrs, "In-Reply-To") || null,
+    references: getGmailHeader(hdrs, "References") || null,
+    dateIso,
+  };
+}
+
+export async function listGmailInboxMessages(
+  accessToken: string,
+  maxResults = 15
+): Promise<
+  | { ok: true; ids: string[] }
+  | { ok: false; needsReauth: boolean; error: string }
+> {
+  const capped = Math.max(1, Math.min(25, Math.floor(maxResults)));
+  const url = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
+  url.searchParams.set("q", "in:inbox");
+  url.searchParams.set("maxResults", String(capped));
+
+  try {
+    const res = await fetch(url.toString(), {
+      method: "GET",
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(12000),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const needsReauth = res.status === 401 || res.status === 403;
+      return {
+        ok: false,
+        needsReauth,
+        error: needsReauth
+          ? "Reconnect Gmail in Settings to grant inbox read permission (gmail.readonly)."
+          : `Gmail list failed (HTTP ${res.status}).`,
+      };
+    }
+    const ids = Array.isArray(data?.messages)
+      ? data.messages.map((m: { id?: string }) => String(m?.id || "")).filter(Boolean)
+      : [];
+    return { ok: true, ids };
+  } catch {
+    return { ok: false, needsReauth: false, error: "Network timeout contacting Gmail API." };
+  }
+}
+
+export async function fetchGmailMessage(
+  accessToken: string,
+  messageId: string
+): Promise<ParsedGmailMessage | null> {
+  try {
+    const res = await fetch(
+      `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(messageId)}?format=full`,
+      {
+        method: "GET",
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(12000),
+      }
+    );
+    if (!res.ok) return null;
+    const raw = await res.json();
+    return parseGmailMessage(raw);
+  } catch {
+    return null;
+  }
 }

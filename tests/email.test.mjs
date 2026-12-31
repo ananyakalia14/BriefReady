@@ -319,3 +319,22 @@ test("sending policy enforces approval default, duplicate block, spam block, and
     "send_auto"
   );
 });
+
+function normalizeSubjectKey(subject) {
+  return String(subject || "")
+    .replace(/^(?:\s*(?:re|fwd|fw)\s*:\s*)+/i, "")
+    .trim()
+    .toLowerCase();
+}
+
+test("Gmail subject normalization collapses Re:/Fwd: prefixes for thread matching", () => {
+  assert.equal(normalizeSubjectKey("Re: Fwd: Presentation Modifications"), "presentation modifications");
+  assert.equal(normalizeSubjectKey("RE: Project Quote"), "project quote");
+  assert.equal(normalizeSubjectKey("New Website"), "new website");
+});
+
+test("Gmail base64url body decoding preserves UTF-8 content", () => {
+  const original = "Hi Raj — please update the ₹50,000 proposal!";
+  const b64 = Buffer.from(original, "utf8").toString("base64url");
+  assert.equal(Buffer.from(b64, "base64url").toString("utf8"), original);
+});

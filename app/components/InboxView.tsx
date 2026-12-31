@@ -71,7 +71,9 @@ export default function InboxView({
   const [events, setEvents] = useState<AutomationEvent[]>([]);
   const [filter, setFilter] = useState<"all" | "inbound" | "outbound" | "awaiting_approval" | "client_replied">("all");
   const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [inboundDomain, setInboundDomain] = useState<string | null>(null);
 
   const [showNewClient, setShowNewClient] = useState(false);
   const [newClient, setNewClient] = useState({ name: "", email: "" });
@@ -98,10 +100,15 @@ export default function InboxView({
     if (!token) return;
     setLoading(true);
     try {
-      const [cRes, convRes] = await Promise.all([
+      const [cRes, convRes, statusRes] = await Promise.all([
         fetch("/api/clients", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }),
         fetch("/api/conversations", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }),
+        fetch("/api/integrations/gmail/status", { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }),
       ]);
+      if (statusRes.ok) {
+        const sData = await statusRes.json();
+        setInboundDomain(typeof sData.inboundDomain === "string" ? sData.inboundDomain : null);
+      }
       if (cRes.ok) {
         const cData = await cRes.json();
         setClients(cData.clients || []);
@@ -319,6 +326,34 @@ export default function InboxView({
     }
   }
 
+  async function syncGmailInbox() {
+    if (!token) return;
+    setSyncing(true);
+    onError("");
+    try {
+      const res = await fetch("/api/integrations/gmail/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ maxResults: 15 }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Gmail inbox sync failed.");
+      }
+      onNotice(
+        data.importedCount > 0
+          ? `Synced Gmail inbox: imported ${data.importedCount} new email(s) (${data.skippedDuplicates} already synced).`
+          : `Gmail inbox is up to date (checked ${data.totalChecked} recent email(s)).`
+      );
+      await loadLists();
+      if (selectedId) await loadConversation(selectedId);
+    } catch (e) {
+      onError(e instanceof Error ? e.message : "Gmail sync failed.");
+    } finally {
+      setSyncing(false);
+    }
+  }
+
   async function copy(val: string) {
     try {
       await navigator.clipboard.writeText(val);
@@ -347,13 +382,16 @@ export default function InboxView({
           <p>Isolated per-user client conversations, unique Resend Reply-To aliases, and questionnaire automation.</p>
         </div>
         <div className="actions" style={{ marginTop: 0 }}>
+          <button className="primary" disabled={syncing || loading} onClick={() => void syncGmailInbox()}>
+            <RefreshCw size={15} /> {syncing ? "Syncing Gmail…" : "Sync Gmail inbox"}
+          </button>
           <button className="secondary" onClick={() => setShowNewClient(!showNewClient)}>
             <UserPlus size={15} /> Add client
           </button>
-          <button className="primary" onClick={() => setShowNewConv(!showNewConv)}>
+          <button className="secondary" onClick={() => setShowNewConv(!showNewConv)}>
             <Plus size={16} /> New conversation
           </button>
-          <button className="secondary" disabled={loading} onClick={() => void loadLists()}>
+          <button className="secondary" disabled={loading} onClick={() => void loadLists()} aria-label="Refresh inbox">
             <RefreshCw size={15} />
           </button>
         </div>
@@ -535,10 +573,23 @@ export default function InboxView({
               </div>
 
               <div className="alias-bar">
-                <span className="small muted">Reply-To alias token:</span>
-                <code>{selectedConv.inbound_alias_token.slice(0, 12)}…</code>
-                <button className="textbtn" onClick={() => void copy(selectedConv.inbound_alias_token)}>
-                  <Copy size={13} /> Copy token
+                <span className="small muted">Reply-To alias:</span>
+                <code>
+                  {inboundDomain
+                    ? `${selectedConv.inbound_alias_token.slice(0, 10)}…@${inboundDomain}`
+                    : `${selectedConv.inbound_alias_token.slice(0, 12)}…`}
+                </code>
+                <button
+                  className="textbtn"
+                  onClick={() =>
+                    void copy(
+                      inboundDomain
+                        ? `${selectedConv.inbound_alias_token}@${inboundDomain}`
+                        : selectedConv.inbound_alias_token
+                    )
+                  }
+                >
+                  <Copy size={13} /> {inboundDomain ? "Copy address" : "Copy token"}
                 </button>
                 <button className="secondary" disabled={busy} onClick={() => void prepareQuestionnaire()}>
                   <Sparkles size={14} /> Prepare questionnaire
