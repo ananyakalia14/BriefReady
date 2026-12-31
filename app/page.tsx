@@ -1,51 +1,906 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useEffect,useMemo,useState} from "react";
 import type {Session} from "@supabase/supabase-js";
-import {ArrowUpRight,ArrowRight,CheckCircle2,ChevronRight,ClipboardList,Copy,FileText,FolderOpen,LayoutDashboard,LogOut,Mail,MessageCircle,Plus,RefreshCw,Settings,ShieldCheck,Sparkles,AlertCircle,Clock,Check,Menu,X,Trash2} from "lucide-react";
+import {
+ ArrowUpRight,ArrowRight,CheckCircle2,ChevronRight,ClipboardList,Copy,FileText,FolderOpen,
+ LayoutDashboard,LogOut,Mail,MessageCircle,Plus,RefreshCw,Settings,ShieldCheck,Sparkles,
+ AlertCircle,Check,Menu,X,Trash2,Pencil,ListChecks
+} from "lucide-react";
 import {browserDb,configured} from "../lib/supabase";
-import type {Project,Point,Question,AnswerRow} from "../lib/types";
-import {SAMPLE,rulesAnalysis,questionsFor,makeBrief,readiness,replySuggestions} from "../lib/engine.mjs";
+import type {Project,Point,PointStatus,Question,AnswerRow,ProjectPlan} from "../lib/types";
+import {
+ SAMPLE,rulesAnalysis,questionsFor,makeBrief,readiness,replySuggestions,
+ applyAcceptedReply,updatePointStatus,generateProjectPlan,categoryLabel
+} from "../lib/engine.mjs";
+import PlanView from "./components/PlanView";
+
 const demoKey="briefready-demo-v1";
+const planStorageKey=(id:string)=>`briefready-plan-${id}`;
+const rejectedStorageKey=(id:string)=>`briefready-rejected-${id}`;
+const manualRepliesKey=(id:string)=>`briefready-manual-replies-${id}`;
 const initial={title:"",client_name:"",client_email:"",original:""};
-function Brand(){return <div className="brand"><img src="/mark.svg" alt=""/><span>Brief<span>Ready</span><small>CLARIFY · ALIGN · DELIVER</small></span></div>}
-function Status({status}:{status:string}){return <span className={"status "+status}><span className="dot"/>{status}</span>}
+
+type ReplySuggestion={
+ id:string;
+ category:string;
+ label:string;
+ question:string;
+ answer:string;
+ previous:string;
+ kind:string;
+ previewStatus:PointStatus;
+ assessmentReason:string;
+ followUpQuestion:string;
+};
+
+function Brand(){
+ return <div className="brand"><img src="/mark.svg" alt=""/><span>Brief<span>Ready</span><small>CLARIFY · ALIGN · DELIVER</small></span></div>;
+}
+function Status({status}:{status:string}){
+ return <span className={"status "+status}><span className="dot"/>{status}</span>;
+}
+
+function readJson<T>(key:string,fallback:T):T{
+ try{
+  const raw=localStorage.getItem(key);
+  return raw?JSON.parse(raw) as T:fallback;
+ }catch{
+  return fallback;
+ }
+}
+
 export default function Home(){
- const [session,setSession]=useState<Session|null>(null),[ready,setReady]=useState(false),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[authBusy,setAuthBusy]=useState(false);
- const [projects,setProjects]=useState<Project[]>([]),[project,setProject]=useState<Project|null>(null),[form,setForm]=useState(initial),[view,setView]=useState<"home"|"new"|"review"|"settings">("home"),[tab,setTab]=useState("review"),[busy,setBusy]=useState(false),[notice,setNotice]=useState(""),[error,setError]=useState(""),[link,setLink]=useState(""),[replies,setReplies]=useState<AnswerRow[]>([]),[mobile,setMobile]=useState(false),[accepted,setAccepted]=useState<Record<string,string>>({});
+ const [session,setSession]=useState<Session|null>(null);
+ const [ready,setReady]=useState(false);
+ const [email,setEmail]=useState("");
+ const [password,setPassword]=useState("");
+ const [authBusy,setAuthBusy]=useState(false);
+ const [projects,setProjects]=useState<Project[]>([]);
+ const [project,setProject]=useState<Project|null>(null);
+ const [form,setForm]=useState(initial);
+ const [view,setView]=useState<"home"|"new"|"review"|"settings">("home");
+ const [tab,setTab]=useState("review");
+ const [busy,setBusy]=useState(false);
+ const [notice,setNotice]=useState("");
+ const [error,setError]=useState("");
+ const [link,setLink]=useState("");
+ const [serverReplies,setServerReplies]=useState<AnswerRow[]>([]);
+ const [manualReplies,setManualReplies]=useState<AnswerRow[]>([]);
+ const [mobile,setMobile]=useState(false);
+ const [rejected,setRejected]=useState<Record<string,boolean>>({});
+ const [plan,setPlan]=useState<ProjectPlan|null>(null);
+ const [showManualForm,setShowManualForm]=useState(false);
+ const [manualAnswers,setManualAnswers]=useState<Record<string,string>>({});
+ const [editingPoint,setEditingPoint]=useState<{category:string;status:PointStatus;text:string}|null>(null);
+ const [lastOutcome,setLastOutcome]=useState<{message:string;kind:"confirmed"|"unclear"}|null>(null);
+
  const token=session?.access_token;
- useEffect(()=>{if(!browserDb){try{setProjects(JSON.parse(localStorage.getItem(demoKey)||"[]"))}catch{}setReady(true);return}browserDb.auth.getSession().then(({data})=>{setSession(data.session);setReady(true)});const {data}=browserDb.auth.onAuthStateChange((_event,s)=>setSession(s));return ()=>data.subscription.unsubscribe()},[]);
- useEffect(()=>{if(session&&browserDb){browserDb.from("br_projects").select("*").order("updated_at",{ascending:false}).then(({data,error:e})=>{if(e)setError(e.message);else setProjects(data as Project[])})}else if(configured){setProjects([]);setProject(null);setView("home")}},[session?.user.id]);
- function updateList(p:Project){setProjects(prev=>{const list=[p,...prev.filter(x=>x.id!==p.id)];if(!configured)localStorage.setItem(demoKey,JSON.stringify(list));return list});setProject(p)}
- async function save(p:Project,existing:boolean){if(!browserDb){const saved={...p,version:p.version+(existing?1:0),updated_at:new Date().toISOString()};updateList(saved);return saved} if(!session)throw new Error("Sign in required.");
- const fields={title:p.title,client_name:p.client_name,client_email:p.client_email,original:p.original,points:p.points,questions:p.questions,brief:p.brief,mode:p.mode};
- const result=existing?await browserDb.from("br_projects").update({...fields,version:p.version+1}).eq("id",p.id).eq("version",p.version).select().maybeSingle():await browserDb.from("br_projects").insert({...fields,owner_id:session.user.id}).select().single();
- if(result.error||!result.data)throw new Error("Save failed or conflicting edit. Reload your project.");const saved=result.data as Project;updateList(saved);return saved;}
- async function authenticate(signup:boolean){setAuthBusy(true);setError("");try{if(!browserDb)return;const result=signup?await browserDb.auth.signUp({email,password}):await browserDb.auth.signInWithPassword({email,password});if(result.error)throw result.error;if(signup&&!result.data.session)setNotice("Check your email to confirm your account.");}catch(e){setError(e instanceof Error?e.message:"Authentication failed.")}finally{setAuthBusy(false)}}
- function open(p:Project){setProject(p);setForm({title:p.title,client_name:p.client_name,client_email:p.client_email,original:p.original});setView(p.points.length?"review":"new");setTab("review");setNotice("");setError("");setLink("");setAccepted({});setReplies([]);void loadReplies(p.id)}
- function create(){setProject(null);setForm(initial);setView("new");setError("");setNotice("");setLink("");setMobile(false)}
- async function analyze(local=false){setBusy(true);setError("");setNotice("");try{let p=project; if(!p){if(!form.title.trim()||form.original.trim().length<10)throw new Error("Add a project name and a client request (at least 10 characters).");p=await save({id:crypto.randomUUID(),...form,title:form.title.trim(),points:[],questions:[],brief:"",version:1,updated_at:new Date().toISOString(),mode:"draft"},false)}
- let result:{points:Point[];questions:Question[];brief:string;mode:string};if(!configured||local){const points=rulesAnalysis(p.original) as Point[];result={points,questions:questionsFor(points) as Question[],brief:makeBrief(points),mode:"Rules preview · not AI"}}else{const r=await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({source:p.original})});const j=await r.json();if(!r.ok)throw new Error(j.error);result=j}
- await save({...p,...result},true);setView("review");setTab("review");setNotice("Analysis ready. Review the evidence before approving questions.");
- }catch(e){setError(e instanceof Error?e.message:"Analysis failed. Retry.")}finally{setBusy(false)}}
- async function persist(){if(!project)return;setBusy(true);setError("");try{await save(project,true);setNotice("Changes saved.")}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- async function share(sendEmail:boolean){if(!project||!token){setError("Sign into a connected workspace to create private client links. You can still copy questions in demo mode.");return;}setBusy(true);setError("");try{const p=await save(project,true);const res=await fetch("/api/share",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({projectId:p.id,sendEmail})});const j=await res.json();if(!res.ok)throw new Error(j.error);setLink(j.link);setNotice(j.emailSent?"Email sent. Client reply link created.":sendEmail?"Email was not sent. Copy or share the private link instead.":"Private reply link created.");}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- async function copy(s:string){try{await navigator.clipboard.writeText(s);setNotice("Copied to clipboard.")}catch{setError("Clipboard unavailable.")}}
- async function loadReplies(id:string){if(!browserDb)return;const {data,error:e}=await browserDb.from("br_reply_links").select("id,project_id,questions,answers,used_at").eq("project_id",id).not("used_at","is",null);if(e)setError("Unable to load replies.");else setReplies((data||[]) as AnswerRow[])}
- async function remove(p:Project){if(!confirm("Delete this project and all its reply links?"))return;try{if(browserDb){const {error:e}=await browserDb.from("br_projects").delete().eq("id",p.id);if(e)throw e}const list=projects.filter(x=>x.id!==p.id);setProjects(list);if(!configured)localStorage.setItem(demoKey,JSON.stringify(list));setProject(null);setView("home");setNotice("Project deleted.")}catch{setError("Deletion failed.")}}
- const score=readiness(project?.points||[]);const counts=["confirmed","unclear","missing"].map(x=>project?.points.filter(p=>p.status===x).length||0);
+
+ useEffect(()=>{
+  if(!browserDb){
+   setProjects(readJson<Project[]>(demoKey,[]));
+   setReady(true);
+   return;
+  }
+  browserDb.auth.getSession().then(({data})=>{setSession(data.session);setReady(true)});
+  const {data}=browserDb.auth.onAuthStateChange((_event,s)=>setSession(s));
+  return ()=>data.subscription.unsubscribe();
+ },[]);
+
+ useEffect(()=>{
+  if(session&&browserDb){
+   browserDb.from("br_projects").select("*").order("updated_at",{ascending:false}).then(({data,error:e})=>{
+    if(e)setError(e.message);
+    else setProjects(data as Project[]);
+   });
+  }else if(configured){
+   setProjects([]);
+   setProject(null);
+   setView("home");
+  }
+ },[session?.user.id]);
+
+ // Combined replies (server-submitted private links + manually logged offline replies)
+ const replies=useMemo(()=>{
+  const merged=[...serverReplies,...manualReplies];
+  return merged.sort((a,b)=>new Date(b.used_at).getTime()-new Date(a.used_at).getTime());
+ },[serverReplies,manualReplies]);
+
+ // Derive persistently accepted reply keys from project.points[*].replyKeys
+ const acceptedKeys=useMemo(()=>{
+  const set=new Set<string>();
+  for(const pt of project?.points||[]){
+   for(const k of pt.replyKeys||[])set.add(k);
+  }
+  return set;
+ },[project?.points]);
+
+ const pendingReplyCount=useMemo(()=>{
+  if(!project)return 0;
+  let count=0;
+  for(const r of replies){
+   const sugs=replySuggestions(r.questions,r.answers,project.points) as ReplySuggestion[];
+   for(const s of sugs){
+    const key=r.id+":"+s.id;
+    if(!acceptedKeys.has(key)&&!rejected[key])count++;
+   }
+  }
+  return count;
+ },[replies,project,acceptedKeys,rejected]);
+
+ function loadProjectExtras(id:string){
+  setPlan(readJson<ProjectPlan|null>(planStorageKey(id),null));
+  setRejected(readJson<Record<string,boolean>>(rejectedStorageKey(id),{}));
+  setManualReplies(readJson<AnswerRow[]>(manualRepliesKey(id),[]));
+ }
+
+ function savePlanLocal(id:string,next:ProjectPlan){
+  setPlan(next);
+  try{localStorage.setItem(planStorageKey(id),JSON.stringify(next))}catch{}
+ }
+
+ function saveRejectedLocal(id:string,next:Record<string,boolean>){
+  setRejected(next);
+  try{localStorage.setItem(rejectedStorageKey(id),JSON.stringify(next))}catch{}
+ }
+
+ function saveManualRepliesLocal(id:string,next:AnswerRow[]){
+  setManualReplies(next);
+  try{localStorage.setItem(manualRepliesKey(id),JSON.stringify(next))}catch{}
+ }
+
+ function updateList(p:Project){
+  setProjects(prev=>{
+   const list=[p,...prev.filter(x=>x.id!==p.id)];
+   if(!configured)localStorage.setItem(demoKey,JSON.stringify(list));
+   return list;
+  });
+  setProject(p);
+ }
+
+ async function save(p:Project,existing:boolean){
+  if(!browserDb){
+   const saved={...p,version:p.version+(existing?1:0),updated_at:new Date().toISOString()};
+   updateList(saved);
+   return saved;
+  }
+  if(!session)throw new Error("Sign in required.");
+  const fields={title:p.title,client_name:p.client_name,client_email:p.client_email,original:p.original,points:p.points,questions:p.questions,brief:p.brief,mode:p.mode};
+  const result=existing
+   ?await browserDb.from("br_projects").update({...fields,version:p.version+1}).eq("id",p.id).eq("version",p.version).select().maybeSingle()
+   :await browserDb.from("br_projects").insert({...fields,owner_id:session.user.id}).select().single();
+  if(result.error||!result.data)throw new Error("Save failed or conflicting edit. Reload your project.");
+  const saved=result.data as Project;
+  updateList(saved);
+  return saved;
+ }
+
+ async function authenticate(signup:boolean){
+  setAuthBusy(true);
+  setError("");
+  try{
+   if(!browserDb)return;
+   const result=signup?await browserDb.auth.signUp({email,password}):await browserDb.auth.signInWithPassword({email,password});
+   if(result.error)throw result.error;
+   if(signup&&!result.data.session)setNotice("Check your email to confirm your account.");
+  }catch(e){
+   setError(e instanceof Error?e.message:"Authentication failed.");
+  }finally{
+   setAuthBusy(false);
+  }
+ }
+
+ function open(p:Project){
+  setProject(p);
+  setForm({title:p.title,client_name:p.client_name,client_email:p.client_email,original:p.original});
+  setView(p.points.length?"review":"new");
+  setTab("review");
+  setNotice("");
+  setError("");
+  setLink("");
+  setLastOutcome(null);
+  setEditingPoint(null);
+  setShowManualForm(false);
+  setManualAnswers({});
+  setServerReplies([]);
+  loadProjectExtras(p.id);
+  void loadReplies(p.id);
+ }
+
+ function create(){
+  setProject(null);
+  setForm(initial);
+  setView("new");
+  setError("");
+  setNotice("");
+  setLink("");
+  setLastOutcome(null);
+  setEditingPoint(null);
+  setPlan(null);
+  setServerReplies([]);
+  setManualReplies([]);
+  setMobile(false);
+ }
+
+ async function analyze(local=false){
+  setBusy(true);
+  setError("");
+  setNotice("");
+  try{
+   let p=project;
+   if(!p){
+    if(!form.title.trim()||form.original.trim().length<10)throw new Error("Add a project name and a client request (at least 10 characters).");
+    p=await save({id:crypto.randomUUID(),...form,title:form.title.trim(),points:[],questions:[],brief:"",version:1,updated_at:new Date().toISOString(),mode:"draft"},false);
+   }
+   let result:{points:Point[];questions:Question[];brief:string;mode:string};
+   if(!configured||local){
+    const points=rulesAnalysis(p.original) as Point[];
+    result={points,questions:questionsFor(points) as Question[],brief:makeBrief(points),mode:"Rules preview · not AI"};
+   }else{
+    const r=await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({source:p.original})});
+    const j=await r.json();
+    if(!r.ok)throw new Error(j.error);
+    result=j;
+   }
+   const saved=await save({...p,...result},true);
+   loadProjectExtras(saved.id);
+   setView("review");
+   setTab("review");
+   setNotice("Analysis ready. Review the evidence before approving questions.");
+  }catch(e){
+   setError(e instanceof Error?e.message:"Analysis failed. Retry.");
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ async function persist(){
+  if(!project)return;
+  setBusy(true);
+  setError("");
+  try{
+   await save(project,true);
+   setNotice("Changes saved.");
+  }catch(e){
+   setError((e as Error).message);
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ async function share(sendEmail:boolean){
+  if(!project||!token){
+   setError("Sign into a connected workspace to create private client links. You can copy questions or log a manual reply below.");
+   return;
+  }
+  setBusy(true);
+  setError("");
+  try{
+   const p=await save(project,true);
+   const res=await fetch("/api/share",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({projectId:p.id,sendEmail})});
+   const j=await res.json();
+   if(!res.ok)throw new Error(j.error);
+   setLink(j.link);
+   setNotice(j.emailSent?"Email sent. Client reply link created.":sendEmail?"Email was not sent. Copy or share the private link instead.":"Private reply link created.");
+  }catch(e){
+   setError((e as Error).message);
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ async function copy(s:string){
+  try{await navigator.clipboard.writeText(s);setNotice("Copied to clipboard.")}
+  catch{setError("Clipboard unavailable.")}
+ }
+
+ async function loadReplies(id:string){
+  if(!browserDb)return;
+  const {data,error:e}=await browserDb.from("br_reply_links").select("id,project_id,questions,answers,used_at").eq("project_id",id).not("used_at","is",null);
+  if(e)setError("Unable to load replies.");
+  else setServerReplies((data||[]) as AnswerRow[]);
+ }
+
+ async function remove(p:Project){
+  if(!confirm("Delete this project and all its reply links?"))return;
+  try{
+   if(browserDb){const {error:e}=await browserDb.from("br_projects").delete().eq("id",p.id);if(e)throw e}
+   const list=projects.filter(x=>x.id!==p.id);
+   setProjects(list);
+   if(!configured)localStorage.setItem(demoKey,JSON.stringify(list));
+   try{
+    localStorage.removeItem(planStorageKey(p.id));
+    localStorage.removeItem(rejectedStorageKey(p.id));
+    localStorage.removeItem(manualRepliesKey(p.id));
+   }catch{}
+   setProject(null);
+   setView("home");
+   setNotice("Project deleted.");
+  }catch{
+   setError("Deletion failed.");
+  }
+ }
+
+ async function acceptReply(replyId:string,s:ReplySuggestion,forceStatus?:"confirmed"|"unclear"){
+  if(!project)return;
+  setBusy(true);
+  setError("");
+  setLastOutcome(null);
+  const oldScore=readiness(project.points);
+  const replyKey=replyId+":"+s.id;
+  try{
+   let aiOptions:{verifiedStatus?:PointStatus;verifiedText?:string;followUpQuestion?:string;reason?:string}={};
+   // Try optional Groq AI reply evaluation when connected and user didn't explicitly force status
+   if(configured&&token&&!forceStatus){
+    try{
+     const res=await fetch("/api/evaluate-reply",{
+      method:"POST",
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+      body:JSON.stringify({category:s.category,question:s.question,answer:s.answer,previousText:s.previous})
+     });
+     if(res.ok){
+      const j=await res.json();
+      aiOptions={verifiedStatus:j.status,verifiedText:j.text,followUpQuestion:j.followUpQuestion,reason:j.reason};
+     }
+    }catch{
+     // Gracefully fall back to local deterministic classification
+    }
+   }
+
+   const applied=applyAcceptedReply(
+    project.points,
+    project.questions,
+    project.brief,
+    s,
+    {...aiOptions,forceStatus,replyKey}
+   );
+
+   const updated:Project={
+    ...project,
+    points:applied.points as Point[],
+    questions:applied.questions as Question[],
+    brief:applied.brief
+   };
+   await save(updated,true);
+
+   if(rejected[replyKey]){
+    const nextRej={...rejected};
+    delete nextRej[replyKey];
+    saveRejectedLocal(project.id,nextRej);
+   }
+
+   const delta=applied.readinessScore-oldScore;
+   const deltaText=delta>0?`Readiness increased ${oldScore}% → ${applied.readinessScore}% (+${delta}%).`:`Readiness is ${applied.readinessScore}%.`;
+   if(applied.nextStatus==="confirmed"){
+    const msg=`${s.label} updated to Confirmed. Brief and requirements synced. ${deltaText}`+(applied.readinessScore===100?" All areas confirmed — ready to generate your plan!":"");
+    setNotice(msg);
+    setLastOutcome({message:msg,kind:"confirmed"});
+   }else{
+    const roundLabel=applied.followUp?.round?`Round ${applied.followUp.round} `:"";
+    const msg=`${s.label} saved as Unclear (${applied.reason}) Added a ${roundLabel}follow-up question in Clarification questions.`;
+    setNotice(msg);
+    setLastOutcome({message:msg,kind:"unclear"});
+   }
+  }catch(e){
+   setError(e instanceof Error?e.message:"Could not apply reply.");
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ async function acceptAllPending(){
+  if(!project)return;
+  setBusy(true);
+  setError("");
+  const oldScore=readiness(project.points);
+  let curPoints=project.points;
+  let curQuestions=project.questions;
+  let curBrief=project.brief;
+  let confirmedAdded=0;
+  let followUpsAdded=0;
+  try{
+   for(const r of replies){
+    const sugs=replySuggestions(r.questions,r.answers,curPoints) as ReplySuggestion[];
+    for(const s of sugs){
+     const key=r.id+":"+s.id;
+     if(acceptedKeys.has(key)||rejected[key])continue;
+     const applied=applyAcceptedReply(curPoints,curQuestions,curBrief,s,{replyKey:key});
+     curPoints=applied.points as Point[];
+     curQuestions=applied.questions as Question[];
+     curBrief=applied.brief;
+     if(applied.nextStatus==="confirmed")confirmedAdded++;
+     else followUpsAdded++;
+    }
+   }
+   if(!confirmedAdded&&!followUpsAdded){
+    setNotice("No pending replies to apply.");
+    return;
+   }
+   const updated:Project={...project,points:curPoints,questions:curQuestions,brief:curBrief};
+   await save(updated,true);
+   const newScore=readiness(curPoints);
+   const msg=`Applied ${confirmedAdded+followUpsAdded} replies: ${confirmedAdded} confirmed, ${followUpsAdded} marked unclear with follow-up questions. Readiness ${oldScore}% → ${newScore}%.`;
+   setNotice(msg);
+   setLastOutcome({message:msg,kind:confirmedAdded>0?"confirmed":"unclear"});
+  }catch(e){
+   setError(e instanceof Error?e.message:"Failed to apply replies.");
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ function rejectReply(replyKey:string){
+  if(!project)return;
+  saveRejectedLocal(project.id,{...rejected,[replyKey]:true});
+  setNotice("Reply marked rejected.");
+ }
+
+ async function savePointEdit(){
+  if(!project||!editingPoint)return;
+  setBusy(true);
+  setError("");
+  const oldScore=readiness(project.points);
+  try{
+   const applied=updatePointStatus(
+    project.points,
+    project.questions,
+    project.brief,
+    editingPoint.category,
+    editingPoint.status,
+    editingPoint.text
+   );
+   await save({...project,points:applied.points as Point[],questions:applied.questions as Question[],brief:applied.brief},true);
+   setEditingPoint(null);
+   setNotice(`${categoryLabel(editingPoint.category)} updated to ${editingPoint.status}. Readiness ${oldScore}% → ${applied.readinessScore}%.`);
+  }catch(e){
+   setError(e instanceof Error?e.message:"Could not update requirement.");
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ function logManualReply(){
+  if(!project)return;
+  const activeQuestions=project.questions.filter(q=>manualAnswers[q.id]?.trim());
+  if(!activeQuestions.length){
+   setError("Enter at least one answer before logging the reply.");
+   return;
+  }
+  const answers:Record<string,string>={};
+  for(const q of activeQuestions)answers[q.id]=manualAnswers[q.id].trim();
+  const row:AnswerRow={
+   id:"manual-"+crypto.randomUUID(),
+   project_id:project.id,
+   questions:activeQuestions,
+   answers,
+   used_at:new Date().toISOString(),
+   manual:true
+  };
+  saveManualRepliesLocal(project.id,[row,...manualReplies]);
+  setManualAnswers({});
+  setShowManualForm(false);
+  setError("");
+  setNotice("Client reply logged. Review and accept each answer below to update requirements and readiness.");
+ }
+
+ async function generatePlan(useLocal=false){
+  if(!project)return;
+  setBusy(true);
+  setError("");
+  try{
+   let generated:ProjectPlan|null=null;
+   if(configured&&token&&!useLocal){
+    try{
+     const res=await fetch("/api/plan",{
+      method:"POST",
+      headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},
+      body:JSON.stringify({
+       title:project.title,
+       client_name:project.client_name,
+       points:project.points,
+       brief:project.brief
+      })
+     });
+     if(res.ok){
+      const j=await res.json();
+      if(j.plan)generated=j.plan as ProjectPlan;
+     }
+    }catch{
+     // Fall back cleanly to structured local plan generator
+    }
+   }
+   if(!generated){
+    generated=generateProjectPlan(project) as ProjectPlan;
+   }
+   savePlanLocal(project.id,generated);
+   setTab("plan");
+   setNotice("Project plan generated from your latest requirements.");
+  }catch(e){
+   setError(e instanceof Error?e.message:"Could not generate plan.");
+  }finally{
+   setBusy(false);
+  }
+ }
+
+ function togglePlanTask(phaseId:string,taskId:string){
+  if(!project||!plan)return;
+  const next:ProjectPlan={
+   ...plan,
+   phases:plan.phases.map(ph=>ph.id!==phaseId?ph:{
+    ...ph,
+    tasks:ph.tasks.map(t=>t.id===taskId?{...t,completed:!t.completed}:t)
+   })
+  };
+  savePlanLocal(project.id,next);
+ }
+
+ const score=readiness(project?.points||[]);
+ const counts=["confirmed","unclear","missing"].map(x=>project?.points.filter(p=>p.status===x).length||0);
+
  if(!ready)return <div className="auth"><Brand/><p>Opening your workspace…</p></div>;
  if(!configured&&process.env.NODE_ENV==="production")return <div className="auth"><div className="authcard"><Brand/><h1>Workspace setup</h1><p>BriefReady is awaiting secure database configuration.</p></div></div>;
  if(configured&&!session)return <div className="auth"><div className="authcard"><Brand/><h1>Welcome to BriefReady.</h1><p>Turn messy requests into projects everyone understands.</p><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></label><label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="At least 6 characters"/></label>{error&&<p className="error" role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}<button className="primary full" disabled={authBusy||!email||password.length<6} onClick={()=>authenticate(false)}>Sign in <ArrowRight size={17}/></button><p className="small muted">Use an existing approved workspace account. Self-registration is disabled for this shared database.</p></div></div>;
- return <div className="shell"><aside className={mobile?"sidebar open":"sidebar"}><Brand/><button className="primary create" onClick={create}><Plus size={19}/> New project</button><div className="navlabel">WORKSPACE</div><button className={view==="home"?"nav active":"nav"} onClick={()=>{setView("home");setMobile(false)}}><LayoutDashboard size={18}/> Overview</button><button className={view==="review"?"nav active":"nav"} onClick={()=>{if(project){setView("review");setMobile(false)}else setView("home")}}><FolderOpen size={18}/> My projects <span>{projects.length}</span></button><button className={view==="settings"?"nav active":"nav"} onClick={()=>{setView("settings");setMobile(false)}}><Settings size={18}/> Settings</button><div className="sidebottom"><div className="safe"><ShieldCheck size={21}/><div><b>Evidence first</b><small>Every confirmed point needs a verified quote.</small></div></div><div className="profile"><div className="avatar">{session?.user.email?.slice(0,2).toUpperCase()||"BR"}</div><div><b>{session?.user.email?.split("@")[0]||"Demo workspace"}</b><small>{configured?"Connected":"Local preview"}</small></div>{session&&<button aria-label="Sign out" className="iconbtn" onClick={()=>browserDb?.auth.signOut()}><LogOut size={16}/></button>}</div></div></aside><main><header className="top"><button className="iconbtn mobileonly" aria-label="Open menu" onClick={()=>setMobile(!mobile)}>{mobile?<X/>:<Menu/>}</button><div className="crumb">Workspace <ChevronRight size={15}/> <b>{view==="home"?"Overview":view==="new"?"New project":view==="settings"?"Settings":project?.title}</b></div><span className="connection"><span className="dot"/>{configured?"Connected":"Demo mode"}</span></header><div className="content">
- {error&&<div className="error" role="alert"><AlertCircle size={18}/>{error}<button onClick={()=>setError("")} aria-label="Dismiss error"><X size={15}/></button></div>}{notice&&<div className="notice" role="status"><CheckCircle2 size={18}/>{notice}<button onClick={()=>setNotice("")} aria-label="Dismiss notice"><X size={15}/></button></div>}
- {view==="home"&&<><div className="heading"><div><div className="eyebrow">YOUR PROJECT WORKSPACE</div><h1>Start with clarity.</h1><p>Know what’s agreed, what’s missing and what needs a conversation.</p></div><button className="primary" onClick={create}><Plus size={18}/> New project</button></div><section className="hero"><div><span className="hero-label"><Sparkles size={15}/> REQUIREMENT INTELLIGENCE</span><h2>Great projects begin<br/>with a clear brief.</h2><p>Paste a client request. Turn the gaps into precise questions, then review the evidence before kickoff.</p><button className="light" onClick={create}>Analyze a request <ArrowRight size={18}/></button></div><div className="hero-visual"><div className="mini-card"><span><ShieldCheck size={18}/> Evidence check</span><div className="mini-line"/><div className="mini-line short"/><div className="mini-item"><CheckCircle2 size={17}/> Confirmed</div><div className="mini-item orange"><AlertCircle size={17}/> Needs clarification</div><div className="mini-item muted"><ClipboardList size={17}/> Scope checklist</div></div></div></section><div className="sectionhead"><h2>Projects</h2><span>{projects.length} total</span></div>{projects.length===0?<div className="empty"><FolderOpen size={35}/><h3>No projects yet</h3><p>Create your first project or explore a sample brief.</p><button className="secondary" onClick={()=>{create();setForm({title:"Coffee brand website",client_name:"Sample client",client_email:"",original:SAMPLE})}}>Try a sample <ArrowUpRight size={16}/></button></div>:<div className="projectgrid">{projects.map(p=><button className="projectcard" key={p.id} onClick={()=>open(p)}><div className="projecticon"><FileText size={22}/></div><div><h3>{p.title}</h3><p>{p.client_name||"No client name"}</p></div><div className="projectscore">{readiness(p.points)}%<small>ready</small></div><ChevronRight size={18}/></button>)}</div>}</>}
- {view==="new"&&<><button className="back" onClick={()=>setView("home")}>← Overview</button><div className="heading"><div><h1>New project brief</h1><p>Capture what the client actually said before interpreting it.</p></div></div><div className="inputlayout"><section className="panel"><div className="paneltitle"><span className="projecticon"><FileText size={21}/></span><div><h2>Client request</h2><p>Original text is preserved as evidence.</p></div></div><label>Project name<input maxLength={160} disabled={!!project} value={form.title} onChange={e=>setForm({...form,title:e.target.value})} placeholder="e.g. Coffee brand website"/></label><div className="two"><label>Client name<input disabled={!!project} value={form.client_name} onChange={e=>setForm({...form,client_name:e.target.value})} placeholder="Optional"/></label><label>Client email<input type="email" disabled={!!project} value={form.client_email} onChange={e=>setForm({...form,client_email:e.target.value})} placeholder="Optional"/></label></div><label>Paste the original request<textarea rows={9} maxLength={12000} disabled={!!project} value={form.original} onChange={e=>setForm({...form,original:e.target.value})} placeholder="Paste an email, message or project request here…"/></label><div className="formfoot"><span>{form.original.length.toLocaleString()} / 12,000 characters</span>{!project&&<button className="textbtn" onClick={()=>setForm({title:"Coffee brand website",client_name:"Sample client",client_email:"",original:SAMPLE})}>Use sample</button>}</div><div className="privacy"><ShieldCheck size={17}/>{configured?"Analysis sends the request to the configured AI provider. Use approved client data only.":"Local rules preview. Avoid real confidential client data on shared devices."}</div><button className="primary full" disabled={busy||!form.title.trim()||form.original.trim().length<10} onClick={()=>analyze()}><Sparkles size={19}/>{busy?"Analyzing…":"Analyze request"}<ArrowRight size={18}/></button>{configured&&<button className="secondary full" disabled={busy||!form.title.trim()||form.original.trim().length<10} onClick={()=>analyze(true)}>Use clearly labelled rules preview</button>}</section><aside className="panel guide"><h3>What we’ll look for</h3>{["Deliverables & scope","Required features","Content and assets","Timeline","Responsibilities","Acceptance criteria"].map(s=><div key={s}><CheckCircle2 size={18}/>{s}</div>)}<div className="guide-note"><ShieldCheck size={22}/><b>Evidence, not assumptions.</b><p>Unverified claims are marked missing. You remain in control of the final brief.</p></div></aside></div></>}
- {view==="review"&&project&&<><div className="heading"><div><div className="eyebrow">PROJECT REVIEW</div><h1>{project.title}</h1><p>{project.client_name||"Client"} · {project.mode}</p></div><button className="secondary" onClick={()=>remove(project)}><Trash2 size={16}/> Delete</button></div><section className="readiness"><div className="ring" style={{background:"conic-gradient(#10B981 "+score+"%, #EDE9FE 0)"}}><div><b>{score}%</b><span>confirmed</span></div></div><div className="readtext"><h2>Project readiness</h2><p>{score===100?"All checklist areas have confirmed evidence. Review before kickoff.":"Resolve the open items before kickoff."}</p></div><div className="counts">{["Confirmed","Unclear","Missing"].map((label,i)=><div key={label}><Status status={label.toLowerCase()}/><b>{counts[i]}</b></div>)}</div></section><nav className="tabs">{[["review","Evidence review"],["brief","Editable brief"],["questions","Clarification questions"],["replies","Client replies"]].map(([id,label])=><button key={id} className={tab===id?"selected":""} onClick={()=>{setTab(id);if(id==="replies")void loadReplies(project.id)}}>{label}</button>)}</nav>
- {tab==="review"&&<div className="reviewgrid"><section className="panel source"><div className="paneltitle"><FileText size={19}/><h2>Original request</h2></div><div className="sourcebody">{project.original}</div><p className="muted small"><ShieldCheck size={15}/> Immutable source text</p></section><section className="evidence"><div className="sectionhead"><h2>Requirements</h2><span>{project.points.length} checklist items</span></div>{project.points.map(p=><article className="point" key={p.id}><div className="pointtop"><h3>{p.label}</h3><Status status={p.status}/></div><p>{p.text}</p>{p.quote&&<blockquote>“{p.quote}”<span><ShieldCheck size={13}/> Matched in source</span></blockquote>}{p.conflict&&<div className="error">Conflict: “{p.secondaryQuote}”</div>}</article>)}</section></div>}
- {tab==="brief"&&<section className="panel"><div className="sectionhead"><h2>Project brief</h2><button className="secondary" onClick={()=>copy(project.brief)}><Copy size={16}/> Copy brief</button></div><p className="muted">Your edits are independent of client-confirmed evidence. Replies never overwrite them.</p><textarea rows={16} value={project.brief} onChange={e=>setProject({...project,brief:e.target.value})}/><button className="primary" onClick={persist} disabled={busy}>Save brief <Check size={17}/></button></section>}
- {tab==="questions"&&<section className="panel"><div className="sectionhead"><div><h2>Questions to clarify</h2><p className="muted">Edit and approve the questions you want to send.</p></div><button className="secondary" onClick={()=>copy(project.questions.filter(q=>q.selected).map((q,i)=>(i+1)+". "+q.text).join("\n"))}><Copy size={16}/> Copy</button></div>{project.questions.length===0?<p>All checklist areas are confirmed. No automatic questions generated.</p>:project.questions.map((q,i)=><div className="question" key={q.id}><input type="checkbox" aria-label={"Approve question "+(i+1)} checked={q.selected} onChange={e=>setProject({...project,questions:project.questions.map(x=>x.id===q.id?{...x,selected:e.target.checked}:x)})}/><div><span className="small muted">{q.category} · Priority {q.priority}</span><textarea rows={2} maxLength={1000} value={q.text} onChange={e=>setProject({...project,questions:project.questions.map(x=>x.id===q.id?{...x,text:e.target.value}:x)})}/></div></div>)}<div className="actions"><button className="secondary" disabled={busy} onClick={persist}>Save questions</button><button className="primary" disabled={busy||!project.questions.some(q=>q.selected)} onClick={()=>share(false)}><ShieldCheck size={17}/> Approve & create link</button><button className="secondary" disabled={busy||!project.client_email} onClick={()=>share(true)}><Mail size={17}/> Approve & email</button></div>{link&&<div className="sharebox"><b>Private client reply link · expires in 14 days</b><input readOnly value={link}/><div className="actions"><button className="secondary" onClick={()=>copy(link)}><Copy size={16}/> Copy link</button><a className="secondary" href={"https://wa.me/?text="+encodeURIComponent("Please clarify our project: "+link)} target="_blank" rel="noreferrer"><MessageCircle size={16}/> WhatsApp</a><a className="secondary" href={"mailto:"+encodeURIComponent(project.client_email)+"?subject="+encodeURIComponent("Project clarification")+"&body="+encodeURIComponent(link)}><Mail size={16}/> Email manually</a></div></div>}</section>}
- {tab==="replies"&&<section className="panel"><div className="sectionhead"><h2>Client replies</h2><button className="secondary" onClick={()=>loadReplies(project.id)}><RefreshCw size={16}/> Refresh</button></div>{replies.length===0?<div className="empty"><MessageCircle size={30}/><p>No client replies yet.</p></div>:replies.map(r=><div className="replyset" key={r.id}><p className="muted small">Received {new Date(r.used_at).toLocaleString()}</p>{replySuggestions(r.questions,r.answers,project.points).map((s:{id:string;category:string;question:string;answer:string;previous:string;kind:string})=>{const id=r.id+":"+s.id;return <article className="point" key={id}><div className="pointtop"><h3>{s.category}</h3><span className="status unclear">{s.kind==="new"?"New scope":"Review possible change"}</span></div><p>{s.question}</p><blockquote>{s.answer}</blockquote><p className="small muted">Previous: {s.previous}</p><div className="actions"><button className="secondary" disabled={!!accepted[id]} onClick={()=>{setProject({...project,brief:project.brief+"\n\nAccepted client reply — "+s.category+": "+s.answer});setAccepted({...accepted,[id]:"Accepted; save brief"})}}>Accept into brief</button><button className="secondary" disabled={!!accepted[id]} onClick={()=>setAccepted({...accepted,[id]:"Rejected for this session"})}>Reject</button>{accepted[id]&&<span className="small">{accepted[id]}</span>}</div></article>})}</div>)}<button className="primary" onClick={persist} disabled={busy}>Save accepted changes</button></section>}
- </>}
- {view==="settings"&&<><div className="heading"><div><h1>Workspace settings</h1><p>Control integrations and review your privacy status.</p></div></div><section className="panel"><h2>Connections</h2><div className="settingrow"><div><b>Database & authentication</b><p>{configured?"Supabase configured":"Local demo — data remains in this browser"}</p></div><span className="status confirmed">{configured?"Configured":"Demo"}</span></div><div className="settingrow"><div><b>Cloud model</b><p>Configure a separate Groq Free plan API key on the server. We never enable paid fallback. No API key is exposed to the browser.</p></div></div><div className="settingrow"><div><b>Booking</b><p>{process.env.NEXT_PUBLIC_CAL_URL?"Your meeting link is available.":"Set an optional Cal.com link in the deployment environment."}</p></div>{process.env.NEXT_PUBLIC_CAL_URL&&<a href={process.env.NEXT_PUBLIC_CAL_URL} target="_blank" rel="noreferrer">Open link</a>}</div></section></>}
- </div></main></div>
+
+ return <div className="shell">
+  <aside className={mobile?"sidebar open":"sidebar"}>
+   <Brand/>
+   <button className="primary create" onClick={create}><Plus size={19}/> New project</button>
+   <div className="navlabel">WORKSPACE</div>
+   <button className={view==="home"?"nav active":"nav"} onClick={()=>{setView("home");setMobile(false)}}><LayoutDashboard size={18}/> Overview</button>
+   <button className={view==="review"?"nav active":"nav"} onClick={()=>{if(project){setView("review");setMobile(false)}else setView("home")}}><FolderOpen size={18}/> My projects <span>{projects.length}</span></button>
+   <button className={view==="settings"?"nav active":"nav"} onClick={()=>{setView("settings");setMobile(false)}}><Settings size={18}/> Settings</button>
+   <div className="sidebottom">
+    <div className="safe"><ShieldCheck size={21}/><div><b>Evidence first</b><small>Every confirmed point needs a verified quote.</small></div></div>
+    <div className="profile">
+     <div className="avatar">{session?.user.email?.slice(0,2).toUpperCase()||"BR"}</div>
+     <div><b>{session?.user.email?.split("@")[0]||"Demo workspace"}</b><small>{configured?"Connected":"Local preview"}</small></div>
+     {session&&<button aria-label="Sign out" className="iconbtn" onClick={()=>browserDb?.auth.signOut()}><LogOut size={16}/></button>}
+    </div>
+   </div>
+  </aside>
+
+  <main>
+   <header className="top">
+    <button className="iconbtn mobileonly" aria-label="Open menu" onClick={()=>setMobile(!mobile)}>{mobile?<X/>:<Menu/>}</button>
+    <div className="crumb">Workspace <ChevronRight size={15}/> <b>{view==="home"?"Overview":view==="new"?"New project":view==="settings"?"Settings":project?.title}</b></div>
+   </header>
+
+   <div className="content">
+    {error&&<div className="error" role="alert"><AlertCircle size={18}/>{error}<button onClick={()=>setError("")} aria-label="Dismiss error"><X size={15}/></button></div>}
+    {notice&&<div className="notice" role="status"><CheckCircle2 size={18}/>{notice}<button onClick={()=>setNotice("")} aria-label="Dismiss notice"><X size={15}/></button></div>}
+
+    {view==="home"&&<>
+     <div className="heading">
+      <div><div className="eyebrow">YOUR PROJECT WORKSPACE</div><h1>Start with clarity.</h1><p>Know what’s agreed, what’s missing and what needs a conversation.</p></div>
+      <button className="primary" onClick={create}><Plus size={18}/> New project</button>
+     </div>
+     <section className="hero">
+      <div>
+       <span className="hero-label"><Sparkles size={15}/> REQUIREMENT INTELLIGENCE</span>
+       <h2>Great projects begin<br/>with a clear brief.</h2>
+       <p>Paste a client request, resolve gaps with structured client replies, and generate an execution plan grounded in confirmed evidence.</p>
+       <button className="light" onClick={create}>Analyze a request <ArrowRight size={18}/></button>
+      </div>
+      <div className="hero-visual">
+       <div className="mini-card">
+        <span><ShieldCheck size={18}/> Evidence check</span>
+        <div className="mini-line"/><div className="mini-line short"/>
+        <div className="mini-item"><CheckCircle2 size={17}/> Confirmed</div>
+        <div className="mini-item orange"><AlertCircle size={17}/> Needs clarification</div>
+        <div className="mini-item muted"><ClipboardList size={17}/> Phased project plan</div>
+       </div>
+      </div>
+     </section>
+     <div className="sectionhead"><h2>Projects</h2><span>{projects.length} total</span></div>
+     {projects.length===0
+      ?<div className="empty"><FolderOpen size={35}/><h3>No projects yet</h3><p>Create your first project or explore a sample brief.</p><button className="secondary" onClick={()=>{create();setForm({title:"Coffee brand website",client_name:"Sample client",client_email:"",original:SAMPLE})}}>Try a sample <ArrowUpRight size={16}/></button></div>
+      :<div className="projectgrid">{projects.map(p=><button className="projectcard" key={p.id} onClick={()=>open(p)}><div className="projecticon"><FileText size={22}/></div><div><h3>{p.title}</h3><p>{p.client_name||"No client name"}</p></div><div className="projectscore">{readiness(p.points)}%<small>ready</small></div><ChevronRight size={18}/></button>)}</div>
+     }
+    </>}
+
+    {view==="new"&&<>
+     <button className="back" onClick={()=>setView("home")}>← Overview</button>
+     <div className="heading"><div><h1>New project brief</h1><p>Capture what the client actually said before interpreting it.</p></div></div>
+     <div className="inputlayout">
+      <section className="panel">
+       <div className="paneltitle"><span className="projecticon"><FileText size={21}/></span><div><h2>Client request</h2><p>Original text is preserved as evidence.</p></div></div>
+       <label>Project name<input maxLength={160} disabled={!!project} value={form.title} onChange={e=>setForm({...form,title:e.target.value})} placeholder="e.g. Coffee brand website"/></label>
+       <div className="two">
+        <label>Client name<input disabled={!!project} value={form.client_name} onChange={e=>setForm({...form,client_name:e.target.value})} placeholder="Optional"/></label>
+        <label>Client email<input type="email" disabled={!!project} value={form.client_email} onChange={e=>setForm({...form,client_email:e.target.value})} placeholder="Optional"/></label>
+       </div>
+       <label>Paste the original request<textarea rows={9} maxLength={12000} disabled={!!project} value={form.original} onChange={e=>setForm({...form,original:e.target.value})} placeholder="Paste an email, message or project request here…"/></label>
+       <div className="formfoot"><span>{form.original.length.toLocaleString()} / 12,000 characters</span>{!project&&<button className="textbtn" onClick={()=>setForm({title:"Coffee brand website",client_name:"Sample client",client_email:"",original:SAMPLE})}>Use sample</button>}</div>
+       <div className="privacy"><ShieldCheck size={17}/>{configured?"Analysis sends the request to the configured AI provider. Use approved client data only.":"Local rules preview. Avoid real confidential client data on shared devices."}</div>
+       <button className="primary full" disabled={busy||!form.title.trim()||form.original.trim().length<10} onClick={()=>analyze()}><Sparkles size={19}/>{busy?"Analyzing…":"Analyze request"}<ArrowRight size={18}/></button>
+       {configured&&<button className="secondary full" disabled={busy||!form.title.trim()||form.original.trim().length<10} onClick={()=>analyze(true)}>Use clearly labelled rules preview</button>}
+      </section>
+      <aside className="panel guide">
+       <h3>What we’ll look for</h3>
+       {["Deliverables & scope","Required features","Content and assets","Timeline","Responsibilities","Acceptance criteria"].map(s=><div key={s}><CheckCircle2 size={18}/>{s}</div>)}
+       <div className="guide-note"><ShieldCheck size={22}/><b>Evidence, not assumptions.</b><p>Unverified claims are marked missing. You remain in control of the final brief and execution plan.</p></div>
+      </aside>
+     </div>
+    </>}
+
+    {view==="review"&&project&&<>
+     <div className="heading">
+      <div><div className="eyebrow">PROJECT REVIEW</div><h1>{project.title}</h1><p>{project.client_name||"Client"} · {project.mode}</p></div>
+      <div className="actions" style={{marginTop:0}}>
+       <button className="primary" disabled={busy} onClick={()=>{if(plan){setTab("plan")}else{void generatePlan(false)}}}><ListChecks size={16}/> {plan?"View project plan":"Generate plan"}</button>
+       <button className="secondary" onClick={()=>remove(project)}><Trash2 size={16}/> Delete</button>
+      </div>
+     </div>
+
+     <section className="readiness">
+      <div className="ring" style={{background:"conic-gradient(#10B981 "+score+"%, #EDE9FE 0)"}}><div><b>{score}%</b><span>confirmed</span></div></div>
+      <div className="readtext">
+       <h2>Project readiness</h2>
+       <p>{score===100?"All checklist areas have confirmed evidence. Generate or execute your project plan!":pendingReplyCount>0?`${pendingReplyCount} pending client ${pendingReplyCount===1?"reply":"replies"} ready to review and apply.`:"Resolve the open items before kickoff."}</p>
+       {score===100
+        ?<button className="textbtn" style={{marginTop:8}} onClick={()=>{if(plan)setTab("plan");else void generatePlan(false)}}>{plan?"Open project plan →":"Generate execution plan →"}</button>
+        :pendingReplyCount>0
+         ?<button className="textbtn" style={{marginTop:8}} onClick={()=>setTab("replies")}>Review client replies →</button>
+         :null
+       }
+      </div>
+      <div className="counts">{["Confirmed","Unclear","Missing"].map((label,i)=><div key={label}><Status status={label.toLowerCase()}/><b>{counts[i]}</b></div>)}</div>
+     </section>
+
+     <nav className="tabs">
+      {[
+       {id:"review",label:"Evidence review",badge:0},
+       {id:"brief",label:"Editable brief",badge:0},
+       {id:"questions",label:"Clarification questions",badge:project.questions.length},
+       {id:"replies",label:"Client replies",badge:pendingReplyCount},
+       {id:"plan",label:"Project plan",badge:0}
+      ].map(t=>(
+       <button key={t.id} className={tab===t.id?"selected":""} onClick={()=>{setTab(t.id);if(t.id==="replies")void loadReplies(project.id)}}>
+        {t.label}
+        {t.badge>0&&<span className={"tab-badge"+(t.id==="replies"?" tab-badge--alert":"")}>{t.badge}</span>}
+       </button>
+      ))}
+     </nav>
+
+     {tab==="review"&&<div className="reviewgrid">
+      <section className="panel source">
+       <div className="paneltitle"><FileText size={19}/><h2>Original request</h2></div>
+       <div className="sourcebody">{project.original}</div>
+       <p className="muted small" style={{marginTop:10}}><ShieldCheck size={15}/> Immutable source text</p>
+      </section>
+      <section className="evidence">
+       <div className="sectionhead"><h2>Requirements & deliverables</h2><span>{project.points.length} checklist items</span></div>
+       {project.points.map(p=>{
+        const isEditing=editingPoint?.category===p.category;
+        return <article className="point" key={p.id}>
+         <div className="pointtop">
+          <div className="pointtop__left">
+           <h3>{p.label}</h3>
+           {p.source==="client_reply"&&<span className="source-tag">From client reply</span>}
+           {p.source==="owner_update"&&<span className="source-tag source-tag--owner">Owner updated</span>}
+          </div>
+          <div className="pointtop__right">
+           <Status status={p.status}/>
+           <button className="iconbtn" title="Edit requirement" aria-label={"Edit "+p.label} onClick={()=>setEditingPoint(isEditing?null:{category:p.category,status:p.status,text:p.text})}><Pencil size={14}/></button>
+          </div>
+         </div>
+         {isEditing?(
+          <div className="point-edit">
+           <div className="point-edit__statuses">
+            {(["confirmed","unclear","missing"] as PointStatus[]).map(st=>(
+             <button key={st} type="button" className={"status-pick "+(editingPoint.status===st?"active "+st:"")} onClick={()=>setEditingPoint({...editingPoint,status:st})}>{st}</button>
+            ))}
+           </div>
+           <textarea rows={3} value={editingPoint.text} onChange={e=>setEditingPoint({...editingPoint,text:e.target.value})}/>
+           <div className="actions" style={{marginTop:8}}>
+            <button className="primary" disabled={busy} onClick={savePointEdit}>Save update</button>
+            <button className="secondary" onClick={()=>setEditingPoint(null)}>Cancel</button>
+           </div>
+          </div>
+         ):(
+          <>
+           <p>{p.text}</p>
+           {p.quote&&<blockquote>“{p.quote}”<span><ShieldCheck size={13}/> {p.source==="client_reply"?"Verified client reply quote":"Matched in source"}</span></blockquote>}
+           {p.previousText&&p.previousText!==p.text&&<p className="small muted prev-note">Previously: {p.previousText}</p>}
+           {p.conflict&&<div className="error" style={{marginTop:10,marginBottom:0}}>Conflict: “{p.secondaryQuote}”</div>}
+          </>
+         )}
+        </article>;
+       })}
+      </section>
+     </div>}
+
+     {tab==="brief"&&<section className="panel">
+      <div className="sectionhead" style={{marginTop:0}}>
+       <h2>Project brief</h2>
+       <div className="actions" style={{marginTop:0}}>
+        <button className="secondary" onClick={()=>{setProject({...project,brief:makeBrief(project.points)});setNotice("Brief synced from current requirements. Click Save brief to keep.")}}><RefreshCw size={15}/> Sync from requirements</button>
+        <button className="secondary" onClick={()=>copy(project.brief)}><Copy size={16}/> Copy brief</button>
+       </div>
+      </div>
+      <p className="muted">Accepting client replies updates each matching section automatically without wiping your custom notes.</p>
+      <textarea rows={16} value={project.brief} onChange={e=>setProject({...project,brief:e.target.value})}/>
+      <button className="primary" onClick={persist} disabled={busy}>Save brief <Check size={17}/></button>
+     </section>}
+
+     {tab==="questions"&&<section className="panel">
+      <div className="sectionhead" style={{marginTop:0}}>
+       <div><h2>Questions to clarify</h2><p className="muted">Edit and approve the questions you want to send. Follow-up rounds appear here automatically when a client reply is still unclear.</p></div>
+       <button className="secondary" onClick={()=>copy(project.questions.filter(q=>q.selected).map((q,i)=>(i+1)+". "+q.text).join("\n"))}><Copy size={16}/> Copy</button>
+      </div>
+      {project.questions.length===0
+       ?<div className="empty" style={{padding:28}}>
+        <CheckCircle2 size={30} color="#10b981"/>
+        <h3>All checklist areas are confirmed!</h3>
+        <p>No open clarification questions remain. You’re ready to build your execution plan.</p>
+        <button className="primary" onClick={()=>{if(plan)setTab("plan");else void generatePlan(false)}}><ListChecks size={16}/> {plan?"View project plan":"Generate project plan"}</button>
+       </div>
+       :project.questions.map((q,i)=>(
+        <div className="question" key={q.id}>
+         <input type="checkbox" aria-label={"Approve question "+(i+1)} checked={q.selected} onChange={e=>setProject({...project,questions:project.questions.map(x=>x.id===q.id?{...x,selected:e.target.checked}:x)})}/>
+         <div>
+          <div className="question__meta">
+           <span className="small muted">{categoryLabel(q.category)} · Priority {q.priority}</span>
+           {(q.round||1)>1&&<span className="round-badge">Round {q.round} follow-up</span>}
+          </div>
+          {q.reason&&<p className="question__reason">{q.reason}</p>}
+          <textarea rows={2} maxLength={1000} value={q.text} onChange={e=>setProject({...project,questions:project.questions.map(x=>x.id===q.id?{...x,text:e.target.value}:x)})}/>
+         </div>
+        </div>
+       ))
+      }
+      {project.questions.length>0&&<div className="actions">
+       <button className="secondary" disabled={busy} onClick={persist}>Save questions</button>
+       <button className="primary" disabled={busy||!project.questions.some(q=>q.selected)} onClick={()=>share(false)}><ShieldCheck size={17}/> Approve & create link</button>
+       <button className="secondary" disabled={busy||!project.client_email} onClick={()=>share(true)}><Mail size={17}/> Approve & email</button>
+      </div>}
+      {link&&<div className="sharebox">
+       <b>Private client reply link · expires in 14 days</b>
+       <input readOnly value={link}/>
+       <div className="actions">
+        <button className="secondary" onClick={()=>copy(link)}><Copy size={16}/> Copy link</button>
+        <a className="secondary" href={"https://wa.me/?text="+encodeURIComponent("Please clarify our project: "+link)} target="_blank" rel="noreferrer"><MessageCircle size={16}/> WhatsApp</a>
+        <a className="secondary" href={"mailto:"+encodeURIComponent(project.client_email)+"?subject="+encodeURIComponent("Project clarification")+"&body="+encodeURIComponent(link)}><Mail size={16}/> Email manually</a>
+       </div>
+      </div>}
+     </section>}
+
+     {tab==="replies"&&<section className="panel">
+      <div className="sectionhead" style={{marginTop:0}}>
+       <div>
+        <h2>Client replies</h2>
+        <p className="muted small">Accepting an answer updates Requirements, Brief, Readiness %, and queues follow-up questions if anything is still unclear.</p>
+       </div>
+       <div className="actions" style={{marginTop:0}}>
+        {pendingReplyCount>1&&<button className="primary" disabled={busy} onClick={acceptAllPending}><CheckCircle2 size={15}/> Accept all ({pendingReplyCount})</button>}
+        <button className="secondary" onClick={()=>setShowManualForm(!showManualForm)}><Plus size={15}/> Log reply manually</button>
+        <button className="secondary" onClick={()=>loadReplies(project.id)}><RefreshCw size={15}/> Refresh</button>
+       </div>
+      </div>
+
+      {lastOutcome&&(
+       <div className={lastOutcome.kind==="confirmed"?"outcome-banner outcome-banner--confirmed":"outcome-banner outcome-banner--unclear"}>
+        {lastOutcome.kind==="confirmed"?<CheckCircle2 size={17}/>:<AlertCircle size={17}/>}
+        <span>{lastOutcome.message}</span>
+        {lastOutcome.kind==="unclear"&&<button className="secondary" onClick={()=>setTab("questions")}>Review follow-up →</button>}
+        {score===100&&<button className="primary" onClick={()=>{if(plan)setTab("plan");else void generatePlan(false)}}>Generate plan →</button>}
+       </div>
+      )}
+
+      {showManualForm&&(
+       <div className="manual-reply">
+        <div className="sectionhead" style={{marginTop:0}}>
+         <h3>Log a reply received offline (email, WhatsApp, or call)</h3>
+         <button className="iconbtn" aria-label="Close manual reply form" onClick={()=>setShowManualForm(false)}><X size={16}/></button>
+        </div>
+        {project.questions.length===0
+         ?<p className="muted small">All questions are already confirmed. You can edit any requirement directly in Evidence review.</p>
+         :<>
+          {project.questions.map((q,i)=>(
+           <label key={q.id} style={{marginBottom:12}}>
+            <span className="small muted">{categoryLabel(q.category)}{(q.round||1)>1?` · Round ${q.round}`:""}</span>
+            <div style={{fontWeight:600,marginTop:2}}>{i+1}. {q.text}</div>
+            <textarea rows={2} maxLength={3000} value={manualAnswers[q.id]||""} onChange={e=>setManualAnswers({...manualAnswers,[q.id]:e.target.value})} placeholder="Paste the client's answer here…"/>
+           </label>
+          ))}
+          <div className="actions">
+           <button className="primary" onClick={logManualReply}>Record reply for review</button>
+           <button className="secondary" onClick={()=>setShowManualForm(false)}>Cancel</button>
+          </div>
+         </>
+        }
+       </div>
+      )}
+
+      {replies.length===0
+       ?<div className="empty"><MessageCircle size={30}/><h3>No client replies yet</h3><p>Send a private reply link from Clarification questions, or click “Log reply manually” to record answers received via email or chat.</p></div>
+       :replies.map(r=>(
+        <div className="replyset" key={r.id}>
+         <p className="muted small" style={{marginBottom:8}}>Received {new Date(r.used_at).toLocaleString()}{r.manual?" · Logged manually":""}</p>
+         {(replySuggestions(r.questions,r.answers,project.points) as ReplySuggestion[]).map(s=>{
+          const key=r.id+":"+s.id;
+          const isAccepted=acceptedKeys.has(key);
+          const isRejected=Boolean(rejected[key]);
+          const done=isAccepted||isRejected;
+          return <article className={"point"+(isAccepted?" point--accepted":"")} key={key}>
+           <div className="pointtop">
+            <div className="pointtop__left">
+             <h3>{s.label}</h3>
+             <span className={"status "+(isAccepted?"confirmed":isRejected?"missing":"unclear")}>
+              {isAccepted?"Accepted & synced":isRejected?"Rejected":s.kind==="new"?"New scope":"Clarification"}
+             </span>
+            </div>
+            {!done&&(
+             <span className={"preview-pill "+(s.previewStatus==="confirmed"?"preview-pill--confirmed":"preview-pill--unclear")}>
+              {s.previewStatus==="confirmed"?"→ Will confirm requirement":"→ Needs follow-up"}
+             </span>
+            )}
+           </div>
+           <p><b>Q:</b> {s.question}</p>
+           <blockquote>“{s.answer}”</blockquote>
+           <p className="small muted" style={{marginTop:8}}><b>Previous:</b> {s.previous}</p>
+           {!done&&(
+            <p className="small assessment-note">
+             {s.previewStatus==="confirmed"
+              ?<><b>Check:</b> {s.assessmentReason}</>
+              :<><b>Why follow up:</b> {s.assessmentReason} Suggested next question: <i>“{s.followUpQuestion}”</i></>
+             }
+            </p>
+           )}
+           <div className="actions">
+            {isAccepted?(
+             <span className="small" style={{color:"#087c5b",fontWeight:700,display:"inline-flex",alignItems:"center",gap:5}}><CheckCircle2 size={15}/> Applied to requirements, brief & readiness</span>
+            ):isRejected?(
+             <span className="small muted">Rejected</span>
+            ):(
+             <>
+              <button className="primary" disabled={busy} onClick={()=>acceptReply(r.id,s)}>
+               {busy?"Applying…":s.previewStatus==="confirmed"?"Accept & mark confirmed":"Accept & add follow-up"}
+              </button>
+              {s.previewStatus==="confirmed"&&(
+               <button className="secondary" disabled={busy} onClick={()=>acceptReply(r.id,s,"unclear")}>Accept as unclear (follow up)</button>
+              )}
+              <button className="secondary" disabled={busy} onClick={()=>rejectReply(key)}>Reject</button>
+             </>
+            )}
+           </div>
+          </article>;
+         })}
+        </div>
+       ))
+      }
+
+      {replies.length>0&&(
+       <div className="actions" style={{marginTop:18,justifyContent:"space-between"}}>
+        <button className="secondary" onClick={()=>setTab("review")}>View updated requirements →</button>
+        <button className="primary" onClick={()=>{if(plan)setTab("plan");else void generatePlan(false)}}><ListChecks size={16}/> {plan?"Open project plan":"Generate project plan"}</button>
+       </div>
+      )}
+     </section>}
+
+     {tab==="plan"&&(
+      <PlanView
+       project={project}
+       plan={plan}
+       busy={busy}
+       onGenerate={generatePlan}
+       onToggleTask={togglePlanTask}
+       onCopy={copy}
+       onGoToQuestions={()=>setTab("questions")}
+      />
+     )}
+    </>}
+
+    {view==="settings"&&<>
+     <div className="heading"><div><h1>Workspace settings</h1><p>Control integrations and review your privacy status.</p></div></div>
+     <section className="panel">
+      <h2>Connections</h2>
+      <div className="settingrow"><div><b>Database & authentication</b><p>{configured?"Supabase configured":"Local demo — data remains in this browser"}</p></div><span className="status confirmed">{configured?"Configured":"Demo"}</span></div>
+      <div className="settingrow"><div><b>Cloud model</b><p>Configure a separate Groq Free plan API key on the server. Powers requirement extraction, reply evaluation, and plan generation with automatic deterministic fallback.</p></div></div>
+      <div className="settingrow"><div><b>Booking</b><p>{process.env.NEXT_PUBLIC_CAL_URL?"Your meeting link is available.":"Set an optional Cal.com link in the deployment environment."}</p></div>{process.env.NEXT_PUBLIC_CAL_URL&&<a href={process.env.NEXT_PUBLIC_CAL_URL} target="_blank" rel="noreferrer">Open link</a>}</div>
+     </section>
+    </>}
+   </div>
+  </main>
+ </div>;
 }
